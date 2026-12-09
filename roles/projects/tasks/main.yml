@@ -1,0 +1,10 @@
+# First clone only; existing checkouts are never pulled or reset.
+- name: Clone projects
+  ansible.builtin.git:
+    repo: "{{ item.repo }}"
+    dest: "{{ item.dest }}"
+    update: false
+    accept_newhostkey: true
+  loop: "{{ projects }}"
+  loop_control:
+    label: "{{ item.dest }}"

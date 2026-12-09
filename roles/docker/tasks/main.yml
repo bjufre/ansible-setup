@@ -1,0 +1,33 @@
+- name: Docker engine (Ubuntu packages)
+  become: true
+  block:
+    - name: Packages
+      ansible.builtin.apt:
+        name: [docker.io, docker-compose-v2, docker-buildx]
+
+    # live-restore: containers survive dockerd restarts/upgrades.
+    # Address pools: keep compose networks off the client VPN ranges.
+    - name: daemon.json
+      ansible.builtin.copy:
+        dest: /etc/docker/daemon.json
+        mode: "0644"
+        content: "{{ docker_daemon | to_nice_json }}\n"
+      vars:
+        docker_daemon:
+          live-restore: true
+          default-address-pools:
+            - { base: "{{ docker_address_pool }}", size: 24 }
+      notify: Restart docker
+
+    - name: Service
+      ansible.builtin.service:
+        name: docker
+        state: started
+        enabled: true
+
+    # Takes effect on next login.
+    - name: Run docker without sudo
+      ansible.builtin.user:
+        name: "{{ ansible_facts.user_id }}"
+        groups: docker
+        append: true

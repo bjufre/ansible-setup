@@ -1,0 +1,42 @@
+# Restores the snapshot written by `setup tinycast-export` (stored in dotfiles).
+# Only seeds a Mac that has no Tinycast settings yet; never overwrites.
+- name: Snapshot present?
+  ansible.builtin.stat:
+    path: "{{ config_dir }}/tinycast/prefs.plist"
+  register: tinycast_snapshot
+
+- name: Tinycast already configured?
+  ansible.builtin.command: defaults read com.abueammar.tinycast hotkey.togglePalette
+  register: tinycast_configured
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Seed settings
+  when:
+    - tinycast_snapshot.stat.exists
+    - tinycast_configured.rc != 0
+  block:
+    - name: Quit Tinycast
+      ansible.builtin.command: osascript -e 'quit app "Tinycast"'
+      changed_when: false
+      failed_when: false
+
+    - name: Import preferences
+      ansible.builtin.command: >-
+        defaults import com.abueammar.tinycast "{{ config_dir }}/tinycast/prefs.plist"
+      changed_when: true
+
+    - name: Application Support dir
+      ansible.builtin.file:
+        path: "{{ home }}/Library/Application Support/com.abueammar.tinycast"
+        state: directory
+        mode: "0755"
+
+    - name: Quicklinks
+      ansible.builtin.copy:
+        src: "{{ config_dir }}/tinycast/quicklinks.sqlite3"
+        dest: "{{ home }}/Library/Application Support/com.abueammar.tinycast/quicklinks.sqlite3"
+        remote_src: true
+        force: false
+        mode: "0644"

@@ -1,0 +1,29 @@
+# Every pi host needs ~/code/eagle at that exact path: pi settings load
+# ../../../code/eagle/integrations/pi and rex init.lua runs ~/.cargo/bin/eagle.
+# Clone comes from roles/projects; this builds and installs it.
+- name: Eagle
+  environment:
+    PATH: "{{ home }}/.cargo/bin:{{ home }}/.local/share/mise/shims:{{ home }}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+  block:
+    # Toolchain version comes from eagle's rust-toolchain.toml on first cargo use.
+    - name: rustup
+      ansible.builtin.shell:
+        cmd: curl -fsSL https://sh.rustup.rs | sh -s -- -y --default-toolchain none --no-modify-path
+        creates: "{{ home }}/.cargo/bin/rustup"
+
+    # `gh release download` needs auth; borrow the Mac's gh token for this one
+    # command (pipe lookups run on the controller) so the box needs no gh login.
+    - name: just setup (OpenTUI native lib)
+      ansible.builtin.command: just setup
+      args:
+        chdir: "{{ eagle_dir }}"
+        creates: "{{ eagle_dir }}/vendor/opentui-native"
+      environment:
+        GH_TOKEN: "{{ lookup('ansible.builtin.pipe', 'gh auth token') }}"
+      no_log: true
+
+    - name: just install (eagle → ~/.cargo/bin)
+      ansible.builtin.command: just install
+      args:
+        chdir: "{{ eagle_dir }}"
+        creates: "{{ home }}/.cargo/bin/eagle"

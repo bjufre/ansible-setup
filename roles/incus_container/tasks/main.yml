@@ -1,0 +1,10 @@
+# As root: on the first run the SSH session predates the incus-admin group.
+- name: Containers
+  ansible.builtin.include_tasks:
+    file: container.yml
+    apply:
+      become: true
+  loop: "{{ devbox_containers }}"
+  loop_control:
+    loop_var: ctr
+    label: "{{ ctr.name }}"

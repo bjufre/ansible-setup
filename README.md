@@ -1,0 +1,78 @@
+# ansible-setup
+
+Sets up a fresh Mac the way I like it. You can re-run it at any time: steps that are already done are skipped.
+
+## New Mac
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/bjufre/ansible-setup/main/bootstrap.sh | bash
+```
+
+1. `bootstrap.sh` installs the Command Line Tools and Homebrew, clones this repo to `~/code/ansible-setup`, and links `setup` into `~/.local/bin`.
+2. `setup` then:
+   - runs `brew bundle`
+   - waits for 1Password: sign in, then in Settings → Developer turn on **SSH agent** and **CLI integration**
+   - runs `gh auth login`
+   - runs the playbook
+3. Log out and back in so the keyboard input source takes effect.
+
+## Afterwards
+
+```sh
+setup                          # re-sync everything
+setup --no-brew                # skip brew bundle
+setup --tags keyboard,macos    # only some roles
+setup tinycast-export          # snapshot Tinycast settings into ~/.config/tinycast, then commit them in ~/.config
+```
+
+## Devbox (MS-A2, Ubuntu Server + Incus)
+
+Run both from the Mac. Your 1Password SSH agent is forwarded to the devbox, so git and commit signing there use the Mac's key; no private key is copied to it.
+
+```sh
+setup devbox-host bj@ms-a2    # Incus host + reliability + creates and bootstraps the `cdog` container
+setup devbox bj@cdog          # inside the container: dotfiles, CLI tools, runtimes, eagle, docker, dotsync
+```
+
+- `devbox-host.yml` (MS-A2): roles `incus_host`, `host_reliability`, `tailscale`, `incus_container`. Containers are listed in `config.yml` under `devbox_containers`. Each one gets nesting for docker, the mknod/setxattr intercepts, an isolated idmap, a memory limit, `/dev/net/tun`, plus sshd with your 1Password key and its own Tailscale node.
+- `devbox.yml` (container): roles `devbox_base` (apt, zsh, signing through `ssh-keygen`), `dotfiles`, `devbox_tools` (`/etc/mise/config.toml`: the Linux equivalent of the Brewfile's CLI section), `runtimes`, `projects`, `eagle`, `docker`, `tailscale`, `dotsync`.
+- Needs a 1Password item `Tailscale devbox auth key` (API Credential): a reusable, pre-approved key tagged `tag:devbox`.
+- The OS install itself (autoinstall, btrfs raid1 `/srv`) is in the plan: `~/.config/.pi/.scratch/remote-devbox/PLAN.md`.
+
+## Roles
+
+| Role | What it does |
+|---|---|
+| keyboard | Sets key repeat and makes **ABC the only layout**. Colemak-DH is in the Corne firmware, so macOS must read it as US QWERTY. |
+| macos | Dark mode, Dock autohide, Finder list view, tap to click, screenshots to `~/Downloads`, autocorrect off |
+| ssh | Writes `~/.ssh/config` to use the 1Password agent. Only public keys go to disk. |
+| fonts | Installs paid fonts (Berkeley Mono) from 1Password Documents |
+| autofirma | Imports the FNMT `.p12` from 1Password into the login keychain |
+| dotfiles | Clones `bjufre/.dotfiles` into `~/.config` and `nvim-config` into `~/.config/nvim`, then adds the symlinks |
+| runtimes | mise and its tools, neovim through bob, Claude Code, pi through bun |
+| projects | Clones the repos in `config.yml` → `projects` |
+| obsidian | Clones the vault `bjufre/through-the-mist` and registers it with Obsidian. Afterwards the obsidian-git plugin syncs it: pull on open, then commit, push and pull every 10 minutes. |
+| tinycast | Restores the Tinycast settings and quicklinks snapshot, only on a Mac where Tinycast isn't set up yet |
+| eagle | rustup, then `just setup` (with the Mac's gh token) and `just install`, so `~/.cargo/bin/eagle` exists on every pi host |
+| dotsync | Runs `~/.config/dotsync/dotsync install` **last**: launchd on the Mac, a systemd user timer plus linger on Linux. It auto-pulls `~/.config` and eagle every 2 minutes. |
+
+All personal values (1Password items, repos, symlinks) are in `config.yml`.
+
+## 1Password items (vault `Private`)
+
+| Item | Type | Used by |
+|---|---|---|
+| `GitHub bjufre` | SSH Key (ed25519) | ssh, git clones, commit signing (`op-ssh-sign`) |
+| `Berkeley Mono` | Document: zip of the `.otf` files | fonts |
+| `AutoFirma certificate` | Document: `.p12`, plus a `password` field | autofirma |
+
+## Install by hand
+
+Herdr (app and `herdr` CLI), Dia, Rex, Hex, AWS VPN Client, and Xcode (App Store or `xcodes`) if you need it. Rippling and SentinelOne are not needed: the company's device management installs its own agents.
+
+## Follow-ups
+
+- [ ] **Devbox host, still missing**: NUT (needs the UPS model), btrbk and restic backups (need a backup target), Caddy with DNS (needs a domain), the OpenVPN profile in `cdog`, and the `devbox-base` image (clone it once there is more than one client).
+
+- [ ] **Work setup**: move the work repos, git identity, shell helpers and VPN profiles into a role.
+- [ ] **zshrc**: remove the leftover Fig pre and post blocks.

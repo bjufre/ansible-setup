@@ -1,0 +1,15 @@
+# Paid fonts are 1Password Documents (zip of font files) → ~/Library/Fonts.
+- name: Check installed fonts
+  ansible.builtin.stat:
+    path: "{{ home }}/Library/Fonts/{{ item.check_file }}"
+  loop: "{{ font_items }}"
+  loop_control:
+    label: "{{ item.item }}"
+  register: font_stats
+
+- name: Install missing fonts
+  ansible.builtin.include_tasks: install.yml
+  loop: "{{ font_stats.results | rejectattr('stat.exists') | map(attribute='item') | list }}"
+  loop_control:
+    loop_var: font
+    label: "{{ font.item }}"

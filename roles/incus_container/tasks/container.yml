@@ -1,0 +1,97 @@
+# One Incus system container per client. Docker runs inside (nesting +
+# syscall intercepts); Tailscale inside gives it its own tailnet node, so
+# devbox.yml reaches it as `bj@<name>` with no jump host.
+- name: "{{ ctr.name }}: reset per-container flag"
+  ansible.builtin.set_fact:
+    ctr_config_changed: false
+
+- name: "{{ ctr.name }}: exists?"
+  ansible.builtin.command: incus info {{ ctr.name }}
+  register: ctr_info
+  changed_when: false
+  failed_when: false
+
+# Created stopped: config + devices go in before first boot (an idmap change
+# can't be hot-applied, and hot-plugging tun into the old map fails).
+- name: "{{ ctr.name }}: create"
+  when: ctr_info.rc != 0
+  ansible.builtin.command: incus init {{ ctr.image }} {{ ctr.name }}
+  changed_when: true
+
+- name: "{{ ctr.name }}: config"
+  ansible.builtin.include_tasks: config_key.yml
+  loop:
+    - { key: security.nesting, value: "true" }
+    - { key: security.syscalls.intercept.mknod, value: "true" }
+    - { key: security.syscalls.intercept.setxattr, value: "true" }
+    - { key: security.idmap.isolated, value: "true" }
+    - { key: limits.memory, value: "{{ ctr.memory }}" }
+  loop_control:
+    loop_var: cfg
+    label: "{{ cfg.key }}={{ cfg.value }}"
+
+- name: "{{ ctr.name }}: devices"
+  ansible.builtin.command: incus config device show {{ ctr.name }}
+  register: ctr_devices
+  changed_when: false
+
+- name: "{{ ctr.name }}: /dev/net/tun for tailscaled"
+  when: "'tun' not in (ctr_devices.stdout | from_yaml | default({}, true))"
+  ansible.builtin.command: >-
+    incus config device add {{ ctr.name }} tun unix-char
+    source=/dev/net/tun path=/dev/net/tun
+  changed_when: true
+
+- name: "{{ ctr.name }}: state"
+  ansible.builtin.command: incus list {{ ctr.name }} --columns s --format csv
+  register: ctr_state
+  changed_when: false
+
+- name: "{{ ctr.name }}: start"
+  when: ctr_state.stdout | trim != 'RUNNING'
+  ansible.builtin.command: incus start {{ ctr.name }}
+  changed_when: true
+
+- name: "{{ ctr.name }}: restart to apply changed config"
+  when:
+    - ctr_state.stdout | trim == 'RUNNING'
+    - ctr_config_changed | default(false)
+  ansible.builtin.command: incus restart {{ ctr.name }} --force
+  changed_when: true
+
+- name: "{{ ctr.name }}: wait for network"
+  ansible.builtin.command: incus exec {{ ctr.name }} -- getent hosts pkgs.tailscale.com
+  register: ctr_net
+  until: ctr_net.rc == 0
+  retries: 30
+  delay: 2
+  changed_when: false
+
+- name: "{{ ctr.name }}: bootstrapped?"
+  ansible.builtin.command: incus exec {{ ctr.name }} -- test -f /etc/devbox-bootstrapped
+  register: ctr_boot
+  changed_when: false
+  failed_when: false
+
+# User + sshd with the 1Password public key + Tailscale. Everything else is
+# devbox.yml's job, run from the Mac against bj@<name> afterwards.
+- name: "{{ ctr.name }}: bootstrap"
+  when: ctr_boot.rc != 0
+  # Values go in as exports at the top of stdin: `incus exec --env K=V` would
+  # put the auth key in the host's process list.
+  ansible.builtin.command:
+    cmd: incus exec {{ ctr.name }} -- bash -s
+    stdin: |
+      export NAME={{ ctr.name | quote }}
+      export DEVUSER={{ ansible_facts.user_id | quote }}
+      export PUBKEY={{ bootstrap_pubkey | quote }}
+      export TS_AUTHKEY={{ bootstrap_ts_authkey | quote }}
+      {{ lookup('ansible.builtin.file', 'bootstrap.sh') }}
+  vars:
+    bootstrap_pubkey: "{{ lookup('ansible.builtin.pipe', 'op read \"op://' ~ op_vault ~ '/' ~ ssh_keys[0].item ~ '/public key\"') }}"
+    # Empty = skip Tailscale (e.g. `-e tailscale_enabled=false` for a local test).
+    bootstrap_ts_authkey: >-
+      {{ lookup('ansible.builtin.pipe', 'op read "op://' ~ op_vault ~ '/' ~ tailscale_authkey_item ~ '/credential"')
+      if tailscale_enabled | default(true) else '' }}
+  changed_when: true
+  no_log: true

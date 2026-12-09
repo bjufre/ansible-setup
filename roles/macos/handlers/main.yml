@@ -1,0 +1,4 @@
+- name: Restart UI
+  ansible.builtin.command: killall Dock Finder SystemUIServer
+  changed_when: true
+  failed_when: false

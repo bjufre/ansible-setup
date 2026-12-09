@@ -1,0 +1,34 @@
+# Tools that manage their own versions. On the Mac bun + bob come from the
+# Brewfile; on the devbox from mise (roles/devbox_tools). Same tasks either way.
+- name: Runtimes
+  environment:
+    PATH: "{{ home }}/.local/share/mise/shims:{{ home }}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+  block:
+    - name: mise
+      ansible.builtin.shell:
+        cmd: curl -fsSL https://mise.run | sh
+        creates: "{{ home }}/.local/bin/mise"
+
+    # Versions: ~/.config/mise/config.toml (dotfiles) + /etc/mise/config.toml (devbox).
+    - name: mise install
+      ansible.builtin.command: "{{ home }}/.local/bin/mise install --yes"
+      register: mise_install
+      changed_when: "'all tools are installed' not in mise_install.stderr"
+
+    - name: Neovim via bob
+      ansible.builtin.command: bob use {{ nvim_version }}
+      args:
+        creates: "{{ home }}/.local/share/bob/nvim-bin/nvim"
+
+    - name: Claude Code
+      ansible.builtin.shell:
+        cmd: curl -fsSL https://claude.ai/install.sh | bash
+        creates: "{{ home }}/.local/bin/claude"
+
+    - name: bun globals
+      ansible.builtin.command: bun add -g {{ item.package }}
+      args:
+        creates: "{{ home }}/.bun/bin/{{ item.bin }}"
+      loop: "{{ bun_globals }}"
+      loop_control:
+        label: "{{ item.package }}"

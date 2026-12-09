@@ -1,0 +1,37 @@
+# Managed by ansible-setup (roles/devbox_tools). Devbox counterpart of the
+# Brewfile's CLI section; runtimes stay in ~/.config/mise/config.toml.
+[tools]
+# Shell / CLI
+bat = "latest"
+"github:eza-community/eza" = "latest"
+fd = "latest"
+fzf = "latest"
+ripgrep = "latest"
+starship = "latest"
+yq = "latest"
+zoxide = "latest"
+just = "latest"
+
+# Git / review
+gh = "latest"
+delta = "latest"
+difftastic = "latest"
+lazygit = "latest"
+"github:max-sixty/worktrunk" = "latest"
+
+# Monitors / disk
+btop = "latest"
+"github:dalance/procs" = "latest"
+dust = "latest"
+
+# Dev tooling
+ast-grep = "latest"
+shellcheck = "latest"
+ruff = "latest"
+hyperfine = "latest"
+"github:boyter/scc" = "latest"
+
+# Runtimes the Mac gets from brew
+erlang = "27"        # for elixir 1.19-otp-27 in the user config
+bun = "latest"
+bob = "latest"

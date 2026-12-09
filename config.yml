@@ -1,0 +1,67 @@
+# Everything personal lives here. 1Password items are read with `op` on the
+# machine running ansible. `home`/`config_dir` are set per play (site.yml,
+# devbox.yml) because they differ between the Mac and the devbox.
+
+op_vault: Private
+
+# SSH: public keys are written to ~/.ssh/<file>.pub so ssh/git know which
+# 1Password key to use per host. Private keys never leave 1Password.
+ssh_keys:
+  - item: GitHub bjufre         # 1Password "SSH Key" item (ed25519)
+    file: github
+    hosts:
+      - { host: github.com, user: git }
+
+font_items:
+  - item: Berkeley Mono         # 1Password Document: zip of the .otf files
+    check_file: BerkeleyMono-Regular.otf
+
+# 1Password Document holding the .p12, plus a "password" field on the same item.
+autofirma_cert_item: AutoFirma certificate
+
+dotfiles:
+  - { repo: "git@github.com:bjufre/.dotfiles.git", dest: "{{ config_dir }}" }
+  - { repo: "git@github.com:bjufre/nvim-config.git", dest: "{{ config_dir }}/nvim" }
+
+symlinks:
+  - { src: "{{ config_dir }}/zsh/.zshrc", dest: "{{ home }}/.zshrc" }
+  - { src: "{{ config_dir }}/.gitconfig", dest: "{{ home }}/.gitconfig" }
+  - { src: "{{ config_dir }}/.iex.exs", dest: "{{ home }}/.iex.exs" }
+  - { src: "{{ config_dir }}/.pi", dest: "{{ home }}/.pi" }
+
+nvim_version: nightly
+
+bun_globals:
+  - { package: "@earendil-works/pi-coding-agent", bin: pi }
+
+# Synced afterwards by the obsidian-git plugin (pull on open, every 10 min).
+obsidian_vault:
+  repo: "git@github.com:bjufre/through-the-mist.git"
+  dest: "{{ home }}/Through The Mist"
+  id: 7c647ed417f97a48         # same vault id as the old Mac
+
+# ── Devbox ────────────────────────────────────────────
+# 1Password "API Credential" item: reusable, pre-approved Tailscale auth key
+# tagged tag:devbox (credential field). Used for the host and every container.
+tailscale_authkey_item: Tailscale devbox auth key
+
+# devbox-host.yml (the MS-A2 itself)
+devbox_host:
+  tailscale_hostname: ms-a2
+  incus_pool_driver: btrfs
+  incus_pool_source: /srv/incus     # on the btrfs raid1 /srv from autoinstall
+
+# Incus containers created by devbox-host.yml, provisioned by devbox.yml
+devbox_containers:
+  - name: cdog
+    image: images:ubuntu/24.04
+    memory: 48GiB                   # orbs need ~6-8 GB each; leave room for the host
+
+# devbox.yml (inside a container; tailscale node name = container hostname)
+docker_address_pool: 10.200.0.0/16  # keep off the client VPN ranges
+
+# pi loads eagle from this exact path on every pi host (roles/eagle)
+eagle_dir: "{{ home }}/code/eagle"
+
+projects:
+  - { repo: "git@github.com:bjufre/eagle.git", dest: "{{ eagle_dir }}" }

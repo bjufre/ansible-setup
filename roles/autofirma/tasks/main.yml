@@ -1,0 +1,43 @@
+# AutoFirma (cask, from Brewfile) signs with the personal FNMT certificate in
+# the login keychain. The .p12 and its password come from one 1Password item.
+# macOS may ask for the login keychain password on first import.
+- name: Temp dir
+  ansible.builtin.tempfile:
+    state: directory
+  register: autofirma_tmp
+
+- name: Import certificate
+  block:
+    - name: Download .p12 from 1Password
+      ansible.builtin.command: >-
+        op document get "{{ autofirma_cert_item }}" --vault "{{ op_vault }}"
+        --out-file "{{ autofirma_tmp.path }}/cert.p12"
+      changed_when: false
+
+    - name: Import into login keychain
+      ansible.builtin.shell:
+        executable: /bin/bash
+        # `security import` exits 0 on duplicates too, so compare identity
+        # counts to report a real change.
+        cmd: |
+          set -uo pipefail
+          count() { security find-identity -v "$KEYCHAIN" | grep -c '^ *[0-9])' || true; }
+          before=$(count)
+          out=$(security import "$P12" -k "$KEYCHAIN" \
+            -P "$(op read 'op://{{ op_vault }}/{{ autofirma_cert_item }}/password')" 2>&1)
+          rc=$?
+          if [ $rc -ne 0 ] && ! grep -q 'already exists' <<<"$out"; then
+            echo "$out" >&2; exit $rc
+          fi
+          [ "$(count)" -gt "$before" ] && echo IMPORTED || true
+      environment:
+        KEYCHAIN: "{{ autofirma_keychain }}"
+        P12: "{{ autofirma_tmp.path }}/cert.p12"
+      register: autofirma_import
+      changed_when: "'IMPORTED' in autofirma_import.stdout"
+      no_log: true
+  always:
+    - name: Remove .p12
+      ansible.builtin.file:
+        path: "{{ autofirma_tmp.path }}"
+        state: absent

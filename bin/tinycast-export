@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Snapshot Tinycast settings + quicklinks into the dotfiles repo (~/.config/tinycast).
+# Commit the result in ~/.config; roles/tinycast restores it on a new Mac.
+# Skipped on purpose: clipboard history, AI chats, images, file index, notes, extensions.
+set -euo pipefail
+
+DOMAIN="com.abueammar.tinycast"
+SRC="$HOME/Library/Application Support/$DOMAIN"
+OUT="$HOME/.config/tinycast"
+
+mkdir -p "$OUT"
+
+defaults export "$DOMAIN" "$OUT/prefs.plist"
+# Machine-local window/panel state; meaningless on another Mac.
+for key in NSOSPLastRootDirectory NSNavPanelExpandedSizeForOpenMode \
+  "NSWindow Frame Notes Window" "NSWindow Frame SettingsWindow" \
+  "NSStatusItem VisibleCC Item-1" notesActiveFileName; do
+  plutil -remove "$key" "$OUT/prefs.plist" 2>/dev/null || true
+done
+plutil -convert xml1 "$OUT/prefs.plist"
+
+# .backup is consistent even while Tinycast holds the DB open (WAL mode).
+rm -f "$OUT"/quicklinks.sqlite3*
+sqlite3 "$SRC/quicklinks.sqlite3" ".backup '$OUT/quicklinks.sqlite3'"
+# Single self-contained file for git: no -wal/-shm sidecars.
+sqlite3 "$OUT/quicklinks.sqlite3" "PRAGMA journal_mode=DELETE;" >/dev/null
+rm -f "$OUT/quicklinks.sqlite3-wal" "$OUT/quicklinks.sqlite3-shm"
+
+echo "Exported to $OUT — commit it in ~/.config"

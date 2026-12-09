@@ -1,0 +1,41 @@
+- name: Base packages (+ build deps for mise ruby/erlang)
+  become: true
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+    name:
+      - zsh
+      - git
+      - curl
+      - jq            # dotsync
+      - unzip
+      - xz-utils
+      - sqlite3
+      - build-essential
+      - pkg-config
+      - autoconf
+      - m4
+      - libssl-dev
+      - libyaml-dev
+      - zlib1g-dev
+      - libffi-dev
+      - libreadline-dev
+      - libncurses-dev
+      - libgmp-dev
+
+- name: zsh as login shell
+  become: true
+  ansible.builtin.user:
+    name: "{{ ansible_facts.user_id }}"
+    shell: /usr/bin/zsh
+
+# The shared .gitconfig signs with op-ssh-sign (macOS app). Here ssh-keygen
+# signs through the forwarded 1Password agent instead; .gitconfig includes
+# ~/.gitconfig.local last, so this wins.
+- name: Git signing through the forwarded agent
+  ansible.builtin.copy:
+    dest: "{{ home }}/.gitconfig.local"
+    mode: "0644"
+    content: |
+      [gpg "ssh"]
+      	program = ssh-keygen

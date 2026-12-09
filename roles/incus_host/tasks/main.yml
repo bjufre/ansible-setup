@@ -1,0 +1,95 @@
+- name: Incus host
+  become: true
+  block:
+    # Zabbly ships current Incus for Ubuntu LTS (Suites = distro codename).
+    - name: Zabbly signing key
+      ansible.builtin.get_url:
+        url: https://pkgs.zabbly.com/key.asc
+        dest: /etc/apt/keyrings/zabbly.asc
+        mode: "0644"
+
+    - name: Zabbly Incus repo
+      ansible.builtin.copy:
+        dest: /etc/apt/sources.list.d/zabbly-incus-stable.sources
+        mode: "0644"
+        content: |
+          Enabled: yes
+          Types: deb
+          URIs: https://pkgs.zabbly.com/incus/stable
+          Suites: {{ ansible_facts.distribution_release }}
+          Components: main
+          Architectures: {{ 'arm64' if ansible_facts.architecture == 'aarch64' else 'amd64' }}
+          Signed-By: /etc/apt/keyrings/zabbly.asc
+
+    - name: Packages
+      ansible.builtin.apt:
+        update_cache: true
+        name: [incus, btrfs-progs]
+
+    - name: Kernel modules at boot (docker-in-incus needs overlay + netfilter)
+      ansible.builtin.copy:
+        dest: /etc/modules-load.d/devbox.conf
+        mode: "0644"
+        content: |
+          overlay
+          br_netfilter
+          nf_nat
+          iptable_nat
+          ip6table_nat
+      notify: Load kernel modules
+
+    # Incus "production setup" values + what file watchers / dev DBs need.
+    - name: sysctls
+      ansible.builtin.copy:
+        dest: /etc/sysctl.d/90-devbox.conf
+        mode: "0644"
+        content: |
+          fs.inotify.max_queued_events = 1048576
+          fs.inotify.max_user_instances = 1048576
+          fs.inotify.max_user_watches = 1048576
+          vm.max_map_count = 262144
+          kernel.dmesg_restrict = 1
+          kernel.keys.maxkeys = 2000
+          kernel.keys.maxbytes = 2000000
+          net.core.bpf_jit_limit = 1000000000
+          net.ipv4.neigh.default.gc_thresh3 = 8192
+          net.ipv6.neigh.default.gc_thresh3 = 8192
+      notify: Apply sysctls
+
+    # security.idmap.isolated gives each container its own uid/gid block
+    # carved from root's range; 1e9 ids = room for many 65536-wide blocks.
+    - name: subuid/subgid range for isolated idmaps
+      ansible.builtin.lineinfile:
+        path: "{{ item }}"
+        regexp: '^root:'
+        line: root:1000000:1000000000
+      loop: [/etc/subuid, /etc/subgid]
+      notify: Restart incus
+
+    - name: "{{ ansible_facts.user_id }} manages Incus without sudo"
+      ansible.builtin.user:
+        name: "{{ ansible_facts.user_id }}"
+        groups: incus-admin
+        append: true
+
+    - name: Pool directory
+      when: devbox_host.incus_pool_driver in ['btrfs', 'dir']
+      ansible.builtin.file:
+        path: "{{ devbox_host.incus_pool_source }}"
+        state: directory
+        mode: "0711"
+
+    - name: Incus already initialised?
+      ansible.builtin.command: incus storage list --format csv
+      register: incus_pools
+      changed_when: false
+
+    - name: incus admin init
+      when: incus_pools.stdout | trim | length == 0
+      ansible.builtin.command:
+        cmd: incus admin init --preseed
+        stdin: "{{ lookup('ansible.builtin.template', 'preseed.yaml.j2') }}"
+      changed_when: true
+
+- name: Flush handlers (modules + sysctls before containers start)
+  ansible.builtin.meta: flush_handlers

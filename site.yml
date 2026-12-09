@@ -1,0 +1,23 @@
+# Run through bin/setup (it handles brew bundle + 1Password/gh login first).
+# Every role is tagged with its own name: `setup --tags fonts,ssh`.
+- name: Mac setup
+  hosts: localhost
+  gather_facts: false
+  vars_files:
+    - config.yml
+  vars:
+    home: "{{ lookup('env', 'HOME') }}"
+    config_dir: "{{ home }}/.config"
+  roles:
+    - { role: keyboard, tags: [keyboard] }
+    - { role: macos, tags: [macos] }
+    - { role: ssh, tags: [ssh] }
+    - { role: fonts, tags: [fonts] }
+    - { role: autofirma, tags: [autofirma] }
+    - { role: dotfiles, tags: [dotfiles] }
+    - { role: runtimes, tags: [runtimes] }
+    - { role: projects, tags: [projects] }
+    - { role: eagle, tags: [eagle] }
+    - { role: obsidian, tags: [obsidian] }
+    - { role: tinycast, tags: [tinycast] }
+    - { role: dotsync, tags: [dotsync] }   # last: captures PATH

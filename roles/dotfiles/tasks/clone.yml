@@ -1,0 +1,27 @@
+# Clone into a directory that may already exist and be non-empty (~/.config
+# always does on a fresh Mac; nvim/ is also tracked by the dotfiles repo).
+# Tracked files win; untracked ones are left alone. Existing repos are never
+# touched, so local work is safe.
+- name: "{{ clone.dest }}: check for repo"
+  ansible.builtin.stat:
+    path: "{{ clone.dest }}/.git"
+  register: clone_git
+
+- name: "{{ clone.dest }}: clone"
+  when: not clone_git.stat.exists
+  ansible.builtin.shell:
+    executable: /bin/bash
+    cmd: |
+      set -euo pipefail
+      mkdir -p "$DEST"
+      git -C "$DEST" init -q
+      git -C "$DEST" remote add origin "$REPO"
+      git -C "$DEST" fetch -q origin
+      git -C "$DEST" remote set-head origin --auto >/dev/null
+      branch="$(git -C "$DEST" symbolic-ref --short refs/remotes/origin/HEAD)"
+      git -C "$DEST" checkout -q -f -B "${branch#origin/}" --track "$branch"
+  environment:
+    DEST: "{{ clone.dest }}"
+    REPO: "{{ clone.repo }}"
+    # First contact with github.com on a fresh machine has no known_hosts.
+    GIT_SSH_COMMAND: ssh -o StrictHostKeyChecking=accept-new

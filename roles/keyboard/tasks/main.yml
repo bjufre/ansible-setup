@@ -1,0 +1,50 @@
+# Colemak-DH lives in the Corne firmware: the board sends already-remapped
+# keycodes, so macOS must interpret them as plain US QWERTY ("ABC"). Any other
+# layout (e.g. Spanish, picked by Setup Assistant) garbles symbols.
+- name: Key repeat
+  community.general.osx_defaults:
+    domain: NSGlobalDomain
+    key: "{{ item.key }}"
+    type: float   # System Settings stores these as floats
+    value: "{{ item.value }}"
+  loop:
+    - { key: InitialKeyRepeat, value: 15 }
+    - { key: KeyRepeat, value: 2 }
+
+- name: Read enabled input sources
+  ansible.builtin.command: >-
+    plutil -extract AppleEnabledInputSources json -o -
+    {{ home }}/Library/Preferences/com.apple.HIToolbox.plist
+  register: input_sources_raw
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Compute input sources with ABC as the only keyboard layout
+  ansible.builtin.set_fact:
+    input_sources_current: "{{ current }}"
+    input_sources_wanted: "{{ others + [abc] }}"
+  vars:
+    abc: { InputSourceKind: Keyboard Layout, KeyboardLayout ID: 252, KeyboardLayout Name: ABC }
+    current: "{{ input_sources_raw.stdout | from_json if input_sources_raw.rc == 0 else [] }}"
+    others: "{{ current | rejectattr('InputSourceKind', 'equalto', 'Keyboard Layout') | list }}"
+
+- name: Make ABC the only keyboard layout (takes effect after logout)
+  when: >-
+    input_sources_current
+    | selectattr('InputSourceKind', 'equalto', 'Keyboard Layout')
+    | map(attribute='KeyboardLayout Name') | list != ['ABC']
+  ansible.builtin.shell:
+    executable: /bin/bash
+    cmd: |
+      set -euo pipefail
+      tmp="$(mktemp)"
+      trap 'rm -f "$tmp"' EXIT
+      defaults export com.apple.HIToolbox "$tmp"
+      plutil -replace AppleEnabledInputSources -json "$SOURCES" "$tmp"
+      plutil -replace AppleSelectedInputSources -json "$SELECTED" "$tmp"
+      plutil -replace AppleCurrentKeyboardLayoutInputSourceID -string com.apple.keylayout.ABC "$tmp"
+      defaults import com.apple.HIToolbox "$tmp"
+  environment:
+    SOURCES: "{{ input_sources_wanted | to_json }}"
+    SELECTED: '[{"InputSourceKind": "Keyboard Layout", "KeyboardLayout ID": 252, "KeyboardLayout Name": "ABC"}]'

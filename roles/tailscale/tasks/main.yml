@@ -1,0 +1,26 @@
+- name: Install tailscale
+  become: true
+  ansible.builtin.shell:
+    cmd: curl -fsSL https://tailscale.com/install.sh | sh
+    creates: /usr/bin/tailscale
+
+- name: Tailscale state
+  ansible.builtin.command: tailscale status --json
+  register: tailscale_status
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+# Auth key is read from 1Password on the Mac (pipe lookups run on the
+# controller), so it never touches the devbox disk.
+- name: Join tailnet
+  when: >-
+    tailscale_status.rc != 0
+    or (tailscale_status.stdout | from_json).BackendState != 'Running'
+  become: true
+  ansible.builtin.command: >-
+    tailscale up --hostname={{ tailscale_hostname }}
+    --authkey={{ lookup('ansible.builtin.pipe',
+    'op read "op://' ~ op_vault ~ '/' ~ tailscale_authkey_item ~ '/credential"') }}
+  changed_when: true
+  no_log: true

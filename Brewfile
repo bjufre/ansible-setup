@@ -1,0 +1,94 @@
+# Installed by `brew bundle` from bin/setup. Fully-qualified names auto-tap.
+# Runtimes (node, pnpm, go, ruby, elixir) live in mise, not here.
+
+# ── Shell / CLI essentials ────────────────────────────
+brew "bat"
+brew "coreutils"
+brew "eza"
+brew "fd"
+brew "fzf"
+brew "gnu-sed"
+brew "ripgrep"
+brew "starship"
+brew "wget"
+brew "yq"
+brew "jq"                   # dotsync
+brew "zoxide"
+brew "just"
+brew "terminal-notifier"
+
+# ── Git / review ──────────────────────────────────────
+brew "gh"
+brew "git-delta"
+brew "difftastic"
+brew "lazygit"
+brew "hunk"
+brew "worktrunk"            # provides `wt`
+brew "gnupg"
+brew "pinentry-mac"
+
+# ── System monitors / disk ────────────────────────────
+brew "btop"
+brew "procs"
+brew "dust"
+brew "mole"
+
+# ── Dev tooling ───────────────────────────────────────
+brew "ast-grep"
+brew "shellcheck"
+brew "ruff"
+brew "tree-sitter-cli"
+brew "hyperfine"
+brew "scc"
+brew "agent-browser"
+brew "cmake"
+brew "overmind"
+brew "caddy"
+
+# ── Languages ─────────────────────────────────────────
+brew "erlang"               # needed by mise elixir and gleam
+brew "gleam"
+brew "python"               # tracks latest python3
+brew "bun"                  # global packages (pi) land in ~/.bun/bin
+brew "bob"                  # neovim version manager
+
+# ── Services ──────────────────────────────────────────
+brew "redis"
+
+# ── Cloud / infra ─────────────────────────────────────
+brew "awscli"
+brew "flyctl"
+
+# ── Media ─────────────────────────────────────────────
+brew "ffmpeg"
+brew "imagemagick"
+brew "yt-dlp"
+
+# ── Bootstrap ─────────────────────────────────────────
+brew "ansible"
+
+# ── Apps ──────────────────────────────────────────────
+cask "1password"
+cask "1password-cli"
+cask "arc"
+cask "zen"
+cask "google-chrome"
+cask "claude"
+cask "chatgpt"
+cask "ghostty"
+cask "orbstack"
+cask "cleanshot"
+cask "abue-ammar/tinycast/tinycast"
+cask "obsidian"
+cask "notion"
+cask "opencode-desktop"
+cask "slack"
+cask "spotify"
+cask "zoom"
+cask "whatsapp"
+cask "tableplus"
+cask "postgres-app"
+cask "mongodb-compass"
+cask "google-drive"
+cask "tailscale-app"        # ships the tailscale CLI too
+cask "autofirma"            # cert imported from 1Password by roles/autofirma

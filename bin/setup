@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Provision or re-sync this Mac. Idempotent; run any time.
+#
+#   setup                         everything
+#   setup --no-brew               skip `brew bundle`
+#   setup --tags keyboard,macos   only some roles (any ansible-playbook flag works)
+#   setup tinycast-export         snapshot Tinycast settings into ~/.config/tinycast
+#   setup devbox-host [user@]host provision the MS-A2 (Incus host + containers) over SSH
+#   setup devbox [user@]host      provision a dev container (e.g. bj@cdog) over SSH
+#                                 (add -K to either if sudo needs a password)
+set -euo pipefail
+
+REPO="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+OP_AGENT_SOCK="$HOME/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock"
+
+say() { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
+
+if [[ "${1:-}" == "tinycast-export" ]]; then
+  exec "$REPO/bin/tinycast-export"
+fi
+
+if [[ "${1:-}" == "devbox" || "${1:-}" == "devbox-host" ]]; then
+  playbook="$1.yml"
+  target="${2:?usage: setup $1 [user@]host [ansible-playbook args]}"
+  shift 2
+  user_args=()
+  if [[ "$target" == *@* ]]; then
+    user_args=(-u "${target%@*}")
+  fi
+  # ForwardAgent forwards $SSH_AUTH_SOCK (not ssh_config's IdentityAgent):
+  # point it at 1Password so the devbox sees the GitHub key.
+  export SSH_AUTH_SOCK="$OP_AGENT_SOCK"
+  cd "$REPO"
+  ansible-galaxy collection install -r requirements.yml >/dev/null
+  # ${a[@]+...}: empty arrays are "unbound" under set -u in macOS bash 3.2
+  exec ansible-playbook "$playbook" -i "${target#*@}," ${user_args[@]+"${user_args[@]}"} "$@"
+fi
+
+run_brew=1
+if [[ "${1:-}" == "--no-brew" ]]; then
+  run_brew=0
+  shift
+fi
+
+eval "$(/opt/homebrew/bin/brew shellenv)"
+
+if [[ -z "$(git -C "$REPO" status --porcelain)" ]]; then
+  git -C "$REPO" pull --ff-only --quiet || say "Could not update $REPO; using local copy"
+fi
+
+if (( run_brew )); then
+  say "brew bundle"
+  brew bundle --file "$REPO/Brewfile"
+fi
+
+# Everything after this reads secrets and SSH keys from 1Password.
+until op vault list >/dev/null 2>&1 && [[ -S "$OP_AGENT_SOCK" ]]; do
+  say "1Password is not ready"
+  cat <<'EOF'
+  1. Open 1Password and sign in
+  2. Settings → Developer → enable "Use the SSH agent"
+  3. Settings → Developer → enable "Integrate with 1Password CLI"
+EOF
+  open -a 1Password || true
+  read -r -p "Press Enter when done… "
+done
+
+if ! gh auth status >/dev/null 2>&1; then
+  say "GitHub CLI login"
+  gh auth login --hostname github.com --git-protocol ssh --skip-ssh-key --web
+fi
+
+say "ansible-playbook"
+cd "$REPO"
+ansible-galaxy collection install -r requirements.yml >/dev/null
+ansible-playbook site.yml "$@"

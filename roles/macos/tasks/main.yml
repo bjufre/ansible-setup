@@ -1,0 +1,26 @@
+- name: System defaults
+  community.general.osx_defaults:
+    domain: "{{ item.domain }}"
+    key: "{{ item.key }}"
+    type: "{{ item.type }}"
+    value: "{{ item.value }}"
+    host: "{{ item.host | default(omit) }}"
+  loop:
+    # Appearance / typing
+    - { domain: NSGlobalDomain, key: AppleInterfaceStyle, type: string, value: Dark }
+    - { domain: NSGlobalDomain, key: NSAutomaticSpellingCorrectionEnabled, type: bool, value: false }
+    - { domain: NSGlobalDomain, key: WebAutomaticSpellingCorrectionEnabled, type: bool, value: false }
+    # Dock
+    - { domain: com.apple.dock, key: autohide, type: bool, value: true }
+    # Finder: list view
+    - { domain: com.apple.finder, key: FXPreferredViewStyle, type: string, value: Nlsv }
+    # Trackpad: tap to click (built-in, Bluetooth, and login screen)
+    - { domain: com.apple.AppleMultitouchTrackpad, key: Clicking, type: bool, value: true }
+    - { domain: com.apple.driver.AppleBluetoothMultitouch.trackpad, key: Clicking, type: bool, value: true }
+    - { domain: NSGlobalDomain, key: com.apple.mouse.tapBehavior, type: int, value: 1, host: currentHost }
+    # Screenshots
+    - { domain: com.apple.screencapture, key: location, type: string, value: "{{ home }}/Downloads" }
+    - { domain: com.apple.screencapture, key: showsClicks, type: bool, value: true }
+  loop_control:
+    label: "{{ item.domain }} {{ item.key }}"
+  notify: Restart UI

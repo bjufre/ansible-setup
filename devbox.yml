@@ -1,0 +1,24 @@
+# Ubuntu devbox, provisioned from the Mac over SSH:
+#   setup devbox user@host [--tags tools] [-K]
+# Your 1Password SSH agent is forwarded, so git clones and commit signing on
+# the box use the Mac's key; no private key is ever copied there.
+- name: Devbox (Ubuntu)
+  hosts: all
+  gather_facts: true
+  vars_files:
+    - config.yml
+  vars:
+    ansible_ssh_extra_args: -o ForwardAgent=yes
+    home: "{{ ansible_facts.env.HOME }}"
+    config_dir: "{{ home }}/.config"
+    tailscale_hostname: "{{ ansible_facts.hostname }}"
+  roles:
+    - { role: devbox_base, tags: [base] }
+    - { role: dotfiles, tags: [dotfiles] }
+    - { role: devbox_tools, tags: [tools] }
+    - { role: runtimes, tags: [runtimes] }
+    - { role: projects, tags: [projects] }
+    - { role: eagle, tags: [eagle] }
+    - { role: docker, tags: [docker] }
+    - { role: tailscale, tags: [tailscale] }
+    - { role: dotsync, tags: [dotsync] }   # last: captures PATH

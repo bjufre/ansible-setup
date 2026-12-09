@@ -1,0 +1,17 @@
+# Must run last: `dotsync install` captures PATH into the launchd/systemd unit,
+# so mise/node, bun, pi, cargo, just and rex have to be installed already.
+# dotsync keeps ~/.config and ~/code/eagle pulled every 2 min afterwards.
+- name: Keep the user's systemd timer running without a login (Linux)
+  when: ansible_facts.system | default('Darwin') == 'Linux'
+  become: true
+  ansible.builtin.command: loginctl enable-linger {{ ansible_facts.user_id }}
+  args:
+    creates: /var/lib/systemd/linger/{{ ansible_facts.user_id }}
+
+- name: dotsync install
+  ansible.builtin.command: "{{ config_dir }}/dotsync/dotsync install"
+  environment:
+    PATH: "{{ home }}/.cargo/bin:{{ home }}/.bun/bin:{{ home }}/.local/share/mise/shims:{{ home }}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+    XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts.user_uid | default('') }}"
+  # Rewrites the unit and re-registers the git filter every run (cheap, keeps PATH current).
+  changed_when: true

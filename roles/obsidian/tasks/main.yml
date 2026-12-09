@@ -1,0 +1,25 @@
+# Vault is a git repo; the obsidian-git plugin (committed in the vault) keeps
+# it synced after this first clone.
+- name: Clone vault
+  ansible.builtin.git:
+    repo: "{{ obsidian_vault.repo }}"
+    dest: "{{ obsidian_vault.dest }}"
+    update: false
+    accept_newhostkey: true
+
+# Only on a Mac where Obsidian has never run: register the vault so the first
+# launch opens it instead of the vault picker. Never touches an existing file.
+- name: Obsidian settings dir
+  ansible.builtin.file:
+    path: "{{ home }}/Library/Application Support/obsidian"
+    state: directory
+    mode: "0700"   # what Obsidian itself uses
+
+- name: Register vault with Obsidian
+  ansible.builtin.copy:
+    dest: "{{ home }}/Library/Application Support/obsidian/obsidian.json"
+    force: false
+    mode: "0644"
+    content: >-
+      {{ {'vaults': {obsidian_vault.id: {'path': obsidian_vault.dest, 'ts': 0, 'open': true}}}
+      | to_json }}

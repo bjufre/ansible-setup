@@ -1,0 +1,16 @@
+# Managed by ansible-setup (roles/ssh). Local edits are overwritten.
+{% for key in ssh_keys %}
+{% for h in key.hosts %}
+
+Host {{ h.host }}
+  HostName {{ h.hostname | default(h.host) }}
+  User {{ h.user }}
+  IdentityFile ~/.ssh/{{ key.file }}.pub
+  IdentitiesOnly yes
+{% endfor %}
+{% endfor %}
+
+Host *
+  IdentityAgent "~/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock"
+  SetEnv TERM=xterm-256color
+  StrictHostKeyChecking accept-new

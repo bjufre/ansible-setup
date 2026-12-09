@@ -1,0 +1,23 @@
+- name: "{{ font.item }}: temp dir"
+  ansible.builtin.tempfile:
+    state: directory
+  register: font_tmp
+
+- name: "{{ font.item }}: install"
+  block:
+    - name: "{{ font.item }}: download from 1Password"
+      ansible.builtin.command: >-
+        op document get "{{ font.item }}" --vault "{{ op_vault }}"
+        --out-file "{{ font_tmp.path }}/font.zip"
+      changed_when: true
+
+    - name: "{{ font.item }}: unpack into ~/Library/Fonts"
+      ansible.builtin.unarchive:
+        src: "{{ font_tmp.path }}/font.zip"
+        dest: "{{ home }}/Library/Fonts"
+        remote_src: true
+  always:
+    - name: "{{ font.item }}: clean up"
+      ansible.builtin.file:
+        path: "{{ font_tmp.path }}"
+        state: absent

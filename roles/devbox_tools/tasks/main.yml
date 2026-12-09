@@ -1,0 +1,16 @@
+# CLI tools the Mac gets from the Brewfile, installed here by mise from a
+# system config so the shared ~/.config/mise/config.toml stays Mac-agnostic.
+- name: System mise config
+  become: true
+  block:
+    - name: /etc/mise
+      ansible.builtin.file:
+        path: /etc/mise
+        state: directory
+        mode: "0755"
+
+    - name: /etc/mise/config.toml
+      ansible.builtin.copy:
+        src: config.toml
+        dest: /etc/mise/config.toml
+        mode: "0644"

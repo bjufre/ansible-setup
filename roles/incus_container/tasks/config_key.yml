@@ -1,0 +1,14 @@
+- name: "{{ ctr.name }}: read {{ cfg.key }}"
+  ansible.builtin.command: incus config get {{ ctr.name }} {{ cfg.key }}
+  register: cfg_current
+  changed_when: false
+
+- name: "{{ ctr.name }}: set {{ cfg.key }}={{ cfg.value }}"
+  when: cfg_current.stdout | trim != cfg.value
+  ansible.builtin.command: incus config set {{ ctr.name }} {{ cfg.key }}={{ cfg.value }}
+  changed_when: true
+
+- name: "{{ ctr.name }}: remember a restart is needed"
+  when: cfg_current.stdout | trim != cfg.value
+  ansible.builtin.set_fact:
+    ctr_config_changed: true
