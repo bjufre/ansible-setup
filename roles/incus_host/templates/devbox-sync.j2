@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Managed by ansible-setup (roles/incus_host).
+# devbox-sync: pull dotfiles + eagle now in every running dev container, then
+# show each container's dotsync status. Uses the container's own dotsync
+# systemd unit, so post-pull steps run with the PATH captured at install.
+set -uo pipefail
+user="${DEVBOX_USER:-{{ ansible_facts.user_id }}}"
+rc=0
+for c in $(incus list --columns ns --format csv | awk -F, '$2 == "RUNNING" { print $1 }'); do
+	echo "== $c"
+	incus exec "$c" -- su - "$user" -c \
+		'XDG_RUNTIME_DIR=/run/user/$(id -u) systemctl --user start dotsync.service; ~/.local/bin/dotsync status' ||
+		rc=1
+done
+exit $rc

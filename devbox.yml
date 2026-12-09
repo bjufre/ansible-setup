@@ -12,6 +12,14 @@
     home: "{{ ansible_facts.env.HOME }}"
     config_dir: "{{ home }}/.config"
     tailscale_hostname: "{{ ansible_facts.hostname }}"
+  pre_tasks:
+    - name: Snapshot the container on its Incus host first
+      when: devbox_incus_host | default('') | length > 0
+      ansible.builtin.include_role:
+        name: incus_snapshot
+        apply:
+          tags: [always]   # run on every `--tags` subset too
+      tags: [always]
   roles:
     - { role: devbox_base, tags: [base] }
     - { role: dotfiles, tags: [dotfiles] }

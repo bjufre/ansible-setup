@@ -72,6 +72,12 @@
         groups: incus-admin
         append: true
 
+    - name: devbox-sync (dotsync now, in every running container)
+      ansible.builtin.template:
+        src: devbox-sync.j2
+        dest: /usr/local/bin/devbox-sync
+        mode: "0755"
+
     - name: Pool directory
       when: devbox_host.incus_pool_driver in ['btrfs', 'dir']
       ansible.builtin.file:

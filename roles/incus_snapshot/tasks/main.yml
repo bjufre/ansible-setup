@@ -1,0 +1,26 @@
+# Runs on the Incus host (delegated) before devbox.yml changes a container,
+# so a bad run is one `incus snapshot restore <c> <name>` away.
+# Container name = the container's hostname (Incus sets it to the instance name).
+- name: Snapshot + prune
+  delegate_to: "{{ devbox_incus_host }}"
+  become: true
+  vars:
+    ctr_name: "{{ ansible_facts.hostname }}"
+  block:
+    - name: "Snapshot {{ ctr_name }}"
+      ansible.builtin.command: >-
+        incus snapshot create {{ ctr_name }}
+        ansible-{{ now(utc=true, fmt='%Y%m%d-%H%M%S') }}
+      changed_when: true
+
+    - name: "List {{ ctr_name }} snapshots"
+      ansible.builtin.command: incus query /1.0/instances/{{ ctr_name }}/snapshots
+      register: snapshot_list
+      changed_when: false
+
+    - name: "Keep the newest {{ devbox_snapshots_keep }} ansible-* snapshots"
+      ansible.builtin.command: incus snapshot delete {{ ctr_name }} {{ item }}
+      loop: >-
+        {{ (snapshot_list.stdout | from_json | map('basename')
+            | select('match', '^ansible-') | sort)[:-(devbox_snapshots_keep | int)] }}
+      changed_when: true

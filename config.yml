@@ -58,6 +58,10 @@ devbox_containers:
     memory: 48GiB                   # orbs need ~6-8 GB each; leave room for the host
 
 # devbox.yml (inside a container; tailscale node name = container hostname)
+# SSH target of the Incus host: devbox.yml snapshots the container there
+# first. Empty = not an Incus container (no snapshot).
+devbox_incus_host: ms-a2
+devbox_snapshots_keep: 5
 docker_address_pool: 10.200.0.0/16  # keep off the client VPN ranges
 
 # pi loads eagle from this exact path on every pi host (roles/eagle)
