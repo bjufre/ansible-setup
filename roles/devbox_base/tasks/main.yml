@@ -8,6 +8,7 @@
       - git
       - curl
       - jq            # dotsync
+      - rsync         # setup pi-sessions
       - unzip
       - xz-utils
       - sqlite3

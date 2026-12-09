@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# One-time copy of pi sessions to another machine, by area.
+#
+#   setup pi-sessions <area> [user@]host
+#   e.g. setup pi-sessions all bj@new-mac
+#        setup pi-sessions coursedog bj@cdog
+#
+# Areas: config.yml → pi_session_areas (regex on the session's cwd, relative
+# to $HOME). PI_SESSIONS_PATTERN=<regex> overrides for an ad-hoc area.
+# Sessions whose cwd is outside $HOME (tmp/scratch sandboxes) are skipped.
+# Never overwrites existing files on the target, so re-running is safe.
+#
+# When the target's $HOME differs (macOS /Users/bj → Linux /home/bj), folder
+# names and each session's header line (cwd, parentSession) are rewritten so
+# pi lists them under the same projects there. Message bodies are untouched.
+set -euo pipefail
+
+REPO="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+area="${1:?usage: pi-sessions <area> [user@]host}"
+target="${2:?usage: pi-sessions <area> [user@]host}"
+
+pattern="${PI_SESSIONS_PATTERN:-$(yq -r ".pi_session_areas.\"$area\" // \"\"" "$REPO/config.yml")}"
+if [[ -z "$pattern" ]]; then
+  echo "Unknown area '$area'. Known: $(yq -r '.pi_session_areas | keys | join(", ")' "$REPO/config.yml")" >&2
+  exit 1
+fi
+
+src="${PI_CODING_AGENT_DIR:-$HOME/.config/.pi/agent}/sessions"
+remote_home="$(ssh "$target" 'printf %s "$HOME"')"
+dest="$remote_home/.config/.pi/agent/sessions"
+
+# How pi encodes a path in a session folder name: /Users/bj → --Users-bj-
+encode() { printf -- '--%s-' "$(printf '%s' "${1#/}" | tr '/' '-')"; }
+old_enc="$(encode "$HOME")"
+new_enc="$(encode "$remote_home")"
+
+stage="$(mktemp -d)"
+trap 'rm -rf "$stage"' EXIT
+
+copied=0
+for dir in "$src"/*/; do
+  dir="${dir%/}"
+  name="$(basename "$dir")"
+  first="$(find "$dir" -maxdepth 1 -name '*.jsonl' | head -1)"
+  [[ -n "$first" ]] || continue
+  cwd="$(head -1 "$first" | jq -r '.cwd // empty' 2>/dev/null || true)"
+  case "$cwd" in "$HOME"/*) ;; *) continue ;; esac
+  grep -Eq -- "$pattern" <<<"${cwd#"$HOME"/}" || continue
+
+  out="$stage/${name/#"$old_enc"/$new_enc}"
+  rsync -a --exclude '*.lease' "$dir/" "$out/"
+  if [[ "$remote_home" != "$HOME" ]]; then
+    while IFS= read -r -d '' f; do
+      {
+        head -1 "$f" | jq -c --arg o "$HOME" --arg n "$remote_home" --arg oe "$old_enc" --arg ne "$new_enc" \
+          'walk(if type == "string" then (split($o) | join($n) | split($oe) | join($ne)) else . end)'
+        tail -n +2 "$f"
+      } >"$f.tmp"
+      mv "$f.tmp" "$f"
+    done < <(find "$out" -name '*.jsonl' -print0)
+  fi
+  copied=$((copied + 1))
+done
+
+echo "$copied session folders ($area) → $target:$dest"
+(( copied > 0 )) || exit 0
+# shellcheck disable=SC2029 # $dest is the remote path, expanded here on purpose
+ssh "$target" "mkdir -p '$dest'"
+rsync -a --ignore-existing "$stage/" "$target:$dest/"
+echo "done"

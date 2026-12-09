@@ -25,6 +25,15 @@ setup --tags keyboard,macos    # only some roles
 setup tinycast-export          # snapshot Tinycast settings into ~/.config/tinycast, then commit them in ~/.config
 ```
 
+## pi sessions (one-time copy)
+
+```sh
+setup pi-sessions all bj@<new-mac>      # all projects; same /Users/bj paths, copied as-is
+setup pi-sessions coursedog bj@cdog     # Coursedog only; /Users/bj → /home/bj rewritten
+```
+
+Areas are regexes on each session's working directory, in `config.yml` under `pi_session_areas`. Scratch sessions outside `$HOME` (`/tmp`, review sandboxes) are skipped, and existing files on the target are never overwritten. On a Linux target, folder names and session headers (`cwd`, `parentSession`) are rewritten, so `pi -r` lists the sessions under the same projects there.
+
 ## Devbox (MS-A2, Ubuntu Server + Incus)
 
 Run both from the Mac. Your 1Password SSH agent is forwarded to the devbox, so git and commit signing there use the Mac's key; no private key is copied to it.
@@ -33,6 +42,8 @@ Run both from the Mac. Your 1Password SSH agent is forwarded to the devbox, so g
 setup devbox-host bj@ms-a2    # Incus host + reliability + creates and bootstraps the `cdog` container
 setup devbox bj@cdog          # inside the container: dotfiles, CLI tools, runtimes, eagle, docker, dotsync
 ```
+
+Each `devbox.yml` run first takes an Incus snapshot of the container (`ansible-<time>`, newest 5 kept): `incus snapshot restore cdog <name>` undoes a bad run. On the host, `devbox-sync` pulls dotfiles and eagle now in every running container and prints each one's dotsync status.
 
 - `devbox-host.yml` (MS-A2): roles `incus_host`, `host_reliability`, `tailscale`, `incus_container`. Containers are listed in `config.yml` under `devbox_containers`. Each one gets nesting for docker, the mknod/setxattr intercepts, an isolated idmap, a memory limit, `/dev/net/tun`, plus sshd with your 1Password key and its own Tailscale node.
 - `devbox.yml` (container): roles `devbox_base` (apt, zsh, signing through `ssh-keygen`), `dotfiles`, `devbox_tools` (`/etc/mise/config.toml`: the Linux equivalent of the Brewfile's CLI section), `runtimes`, `projects`, `eagle`, `docker`, `tailscale`, `dotsync`.

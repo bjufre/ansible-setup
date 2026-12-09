@@ -64,6 +64,12 @@ devbox_incus_host: ms-a2
 devbox_snapshots_keep: 5
 docker_address_pool: 10.200.0.0/16  # keep off the client VPN ranges
 
+# bin/pi-sessions areas: regex on a session's cwd relative to $HOME.
+# One-time copy: `setup pi-sessions all bj@<new-mac>`, `setup pi-sessions coursedog bj@cdog`.
+pi_session_areas:
+  all: "."
+  coursedog: "^(code/coursedog/|\\.herdr/worktrees/coursedog)"
+
 # pi loads eagle from this exact path on every pi host (roles/eagle)
 eagle_dir: "{{ home }}/code/eagle"
 
