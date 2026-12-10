@@ -70,6 +70,29 @@ pi_session_areas:
   all: "."
   coursedog: "^(code/coursedog/|\\.herdr/worktrees/coursedog)"
 
+# Dock, left to right. Enforced on every `setup`: pin apps here, not by hand.
+# Apps that aren't installed yet (Rex, Herdr) are skipped until they are.
+dock_apps:
+  - /Applications/Safari.app
+  - /Applications/Arc.app
+  - /System/Applications/Mail.app
+  - /System/Applications/Calendar.app
+  - /System/Applications/Notes.app
+  - /Applications/Slack.app
+  - /Applications/Obsidian.app
+  - /Applications/Spotify.app
+  - /Applications/Ghostty.app
+  - /Applications/Rex.app
+  - /Applications/Herdr.app
+  - /Applications/Notion.app
+  - /Applications/Claude.app
+  - /Applications/ChatGPT.app
+  - /System/Applications/System Settings.app
+# Right of the divider; shown as stacks sorted by name.
+dock_folders:
+  - /Applications
+  - "{{ home }}/Downloads"
+
 # pi loads eagle from this exact path on every pi host (roles/eagle)
 eagle_dir: "{{ home }}/code/eagle"
 

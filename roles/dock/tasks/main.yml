@@ -1,0 +1,62 @@
+# Dock = config.yml dock_apps + dock_folders. Rebuilt (dockutil) only when the
+# current Dock differs, compared by app/folder name in order.
+- name: Installed Dock apps
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: "{{ dock_apps }}"
+  register: dock_app_stats
+
+- name: Current Dock
+  ansible.builtin.shell:
+    executable: /bin/bash
+    cmd: |
+      defaults export com.apple.dock - | python3 -I -c '
+      import json, os, plistlib, sys, urllib.parse
+      p = plistlib.loads(sys.stdin.buffer.read())
+      def names(key):
+          out = []
+          for t in p.get(key, []):
+              url = t.get("tile-data", {}).get("file-data", {}).get("_CFURLString", "")
+              out.append(os.path.basename(urllib.parse.unquote(url).rstrip("/")))
+          return out
+      print(json.dumps({"apps": names("persistent-apps"), "folders": names("persistent-others")}))'
+  register: dock_current_raw
+  changed_when: false
+  check_mode: false
+
+- name: Rebuild Dock
+  vars:
+    dock_wanted_apps: "{{ dock_app_stats.results | selectattr('stat.exists') | map(attribute='item') | list }}"
+    dock_current: "{{ dock_current_raw.stdout | from_json }}"
+  when: >-
+    dock_current.apps != (dock_wanted_apps | map('basename') | list)
+    or dock_current.folders != (dock_folders | map('basename') | list)
+  ansible.builtin.shell:
+    executable: /bin/bash
+    cmd: |
+      set -euo pipefail
+      dockutil --remove all --no-restart
+      while IFS= read -r app; do
+        [[ -n "$app" ]] && dockutil --add "$app" --no-restart
+      done <<<"$APPS"
+      while IFS= read -r dir; do
+        [[ -n "$dir" ]] && dockutil --add "$dir" --view auto --display stack --sort name --section others --no-restart
+      done <<<"$FOLDERS"
+      killall Dock
+  environment:
+    APPS: "{{ dock_wanted_apps | join('\n') }}"
+    FOLDERS: "{{ dock_folders | join('\n') }}"
+  changed_when: true
+
+# Bottom-right hot corner: Quick Note (14), no modifier.
+- name: Hot corner
+  ansible.builtin.shell:
+    executable: /bin/bash
+    cmd: |
+      [[ "$(defaults read com.apple.dock wvous-br-corner 2>/dev/null)" == 14 ]] && exit 0
+      defaults write com.apple.dock wvous-br-corner -int 14
+      defaults write com.apple.dock wvous-br-modifier -int 0
+      killall Dock
+      echo CHANGED
+  register: dock_corner
+  changed_when: "'CHANGED' in dock_corner.stdout"

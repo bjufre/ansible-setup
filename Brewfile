@@ -16,6 +16,7 @@ brew "jq"                   # dotsync
 brew "zoxide"
 brew "just"
 brew "terminal-notifier"
+brew "dockutil"             # roles/dock
 
 # ── Git / review ──────────────────────────────────────
 brew "gh"

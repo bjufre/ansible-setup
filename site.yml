@@ -11,6 +11,7 @@
   roles:
     - { role: keyboard, tags: [keyboard] }
     - { role: macos, tags: [macos] }
+    - { role: dock, tags: [dock] }
     - { role: ssh, tags: [ssh] }
     - { role: fonts, tags: [fonts] }
     - { role: autofirma, tags: [autofirma] }
