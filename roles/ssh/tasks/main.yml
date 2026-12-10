@@ -24,6 +24,19 @@
   loop_control:
     label: "{{ item.item.file }}.pub"
 
+# Lets your other machines log in here with the same 1Password key (e.g.
+# `setup pi-sessions` from the old Mac). Login itself still needs Remote Login
+# on: System Settings → General → Sharing.
+- name: Authorize keys for login
+  ansible.builtin.lineinfile:
+    path: "{{ home }}/.ssh/authorized_keys"
+    line: "{{ item.stdout }}"
+    create: true
+    mode: "0600"
+  loop: "{{ ssh_pubkeys.results | selectattr('item.authorize', 'defined') | selectattr('item.authorize') | list }}"
+  loop_control:
+    label: "{{ item.item.item }}"
+
 - name: ssh config
   ansible.builtin.template:
     src: config.j2

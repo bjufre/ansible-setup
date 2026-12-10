@@ -5,8 +5,9 @@
 #   e.g. setup pi-sessions all bj@new-mac
 #        setup pi-sessions coursedog bj@cdog
 #
-# Areas: config.yml → pi_session_areas (regex on the session's cwd, relative
-# to $HOME). PI_SESSIONS_PATTERN=<regex> overrides for an ad-hoc area.
+# Areas: config.yml → pi_session_areas (`include` and optional `exclude`
+# regexes on the session's cwd, relative to $HOME). PI_SESSIONS_PATTERN=<regex>
+# (+ PI_SESSIONS_EXCLUDE) overrides for an ad-hoc area.
 # Sessions whose cwd is outside $HOME (tmp/scratch sandboxes) are skipped.
 # Never overwrites existing files on the target, so re-running is safe.
 #
@@ -16,17 +17,27 @@
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
-area="${1:?usage: pi-sessions <area> [user@]host}"
-target="${2:?usage: pi-sessions <area> [user@]host}"
+usage="usage: pi-sessions <area> ([user@]host | --dry-run)"
+area="${1:?$usage}"
+target="${2:?$usage}"
 
-pattern="${PI_SESSIONS_PATTERN:-$(yq -r ".pi_session_areas.\"$area\" // \"\"" "$REPO/config.yml")}"
+# explode: config.yml reuses the coursedog regex through a YAML anchor.
+area_field() { yq -r "explode(.) | .pi_session_areas.\"$area\".$1 // \"\"" "$REPO/config.yml"; }
+pattern="${PI_SESSIONS_PATTERN:-$(area_field include)}"
+exclude="${PI_SESSIONS_EXCLUDE:-$(area_field exclude)}"
 if [[ -z "$pattern" ]]; then
   echo "Unknown area '$area'. Known: $(yq -r '.pi_session_areas | keys | join(", ")' "$REPO/config.yml")" >&2
   exit 1
 fi
 
 src="${PI_CODING_AGENT_DIR:-$HOME/.config/.pi/agent}/sessions"
-remote_home="$(ssh "$target" 'printf %s "$HOME"')"
+dry_run=0
+if [[ "$target" == --dry-run ]]; then
+  dry_run=1
+  remote_home="$HOME"
+else
+  remote_home="$(ssh "$target" 'printf %s "$HOME"')"
+fi
 dest="$remote_home/.config/.pi/agent/sessions"
 
 # How pi encodes a path in a session folder name: /Users/bj → --Users-bj-
@@ -45,8 +56,15 @@ for dir in "$src"/*/; do
   [[ -n "$first" ]] || continue
   cwd="$(head -1 "$first" | jq -r '.cwd // empty' 2>/dev/null || true)"
   case "$cwd" in "$HOME"/*) ;; *) continue ;; esac
-  grep -Eq -- "$pattern" <<<"${cwd#"$HOME"/}" || continue
+  rel="${cwd#"$HOME"/}"
+  grep -Eq -- "$pattern" <<<"$rel" || continue
+  if [[ -n "$exclude" ]] && grep -Eq -- "$exclude" <<<"$rel"; then continue; fi
 
+  if ((dry_run)); then
+    printf '%6s  %s\n' "$(du -sh "$dir" | cut -f1)" "$rel"
+    copied=$((copied + 1))
+    continue
+  fi
   out="$stage/${name/#"$old_enc"/$new_enc}"
   rsync -a --exclude '*.lease' "$dir/" "$out/"
   if [[ "$remote_home" != "$HOME" ]]; then
@@ -62,6 +80,10 @@ for dir in "$src"/*/; do
   copied=$((copied + 1))
 done
 
+if ((dry_run)); then
+  echo "$copied session folders would be copied ($area)"
+  exit 0
+fi
 echo "$copied session folders ($area) → $target:$dest"
 (( copied > 0 )) || exit 0
 # shellcheck disable=SC2029 # $dest is the remote path, expanded here on purpose

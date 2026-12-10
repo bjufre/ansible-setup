@@ -9,6 +9,7 @@ op_vault: Private
 ssh_keys:
   - item: GitHub bjufre         # 1Password "SSH Key" item (ed25519)
     file: github
+    authorize: true             # also allow it to log in to this machine (authorized_keys)
     hosts:
       - { host: github.com, user: git }
 
@@ -64,11 +65,18 @@ devbox_incus_host: ms-a2
 devbox_snapshots_keep: 5
 docker_address_pool: 10.200.0.0/16  # keep off the client VPN ranges
 
-# bin/pi-sessions areas: regex on a session's cwd relative to $HOME.
-# One-time copy: `setup pi-sessions all bj@<new-mac>`, `setup pi-sessions coursedog bj@cdog`.
+# bin/pi-sessions areas: `include` / optional `exclude` regexes on a session's
+# cwd relative to $HOME. One-time copy, e.g.:
+#   setup pi-sessions personal <user>@<new-mac>
+#   setup pi-sessions coursedog bj@cdog
 pi_session_areas:
-  all: "."
-  coursedog: "^(code/coursedog/|\\.herdr/worktrees/coursedog)"
+  all:
+    include: "."
+  coursedog:
+    include: &coursedog "^(code/coursedog(/|$)|\\.herdr/worktrees/coursedog)"
+  personal:                       # everything except Coursedog
+    include: "."
+    exclude: *coursedog
 
 # Dock, left to right. Enforced on every `setup`: pin apps here, not by hand.
 # Apps that aren't installed yet (Rex, Herdr) are skipped until they are.

@@ -29,11 +29,13 @@ setup rex-export               # snapshot Rex themes/font/appearance into ~/.con
 ## pi sessions (one-time copy)
 
 ```sh
-setup pi-sessions all bj@<new-mac>      # all projects; same /Users/bj paths, copied as-is
-setup pi-sessions coursedog bj@cdog     # Coursedog only; /Users/bj → /home/bj rewritten
+setup pi-sessions personal <user>@<new-mac>  # everything except Coursedog
+setup pi-sessions all <user>@<new-mac>       # everything
+setup pi-sessions coursedog bj@cdog          # Coursedog only
+setup pi-sessions personal --dry-run         # list what an area would copy
 ```
 
-Areas are regexes on each session's working directory, in `config.yml` under `pi_session_areas`. Scratch sessions outside `$HOME` (`/tmp`, review sandboxes) are skipped, and existing files on the target are never overwritten. On a Linux target, folder names and session headers (`cwd`, `parentSession`) are rewritten, so `pi -r` lists the sessions under the same projects there.
+Areas are `include`/`exclude` regexes on each session's working directory, in `config.yml` under `pi_session_areas`. Paths are rewritten whenever the target's home folder differs (e.g. `/Users/bj` → `/Users/<other>` or `/home/bj`). The target needs Remote Login on (macOS: System Settings → General → Sharing); the `ssh` role already authorizes your 1Password key there. Scratch sessions outside `$HOME` (`/tmp`, review sandboxes) are skipped, and existing files on the target are never overwritten. On a Linux target, folder names and session headers (`cwd`, `parentSession`) are rewritten, so `pi -r` lists the sessions under the same projects there.
 
 ## Devbox (MS-A2, Ubuntu Server + Incus)
 
@@ -58,7 +60,7 @@ Each `devbox.yml` run first takes an Incus snapshot of the container (`ansible-<
 | keyboard | Sets key repeat and makes **ABC the only layout**. Colemak-DH is in the Corne firmware, so macOS must read it as US QWERTY. |
 | macos | Dark mode, Dock autohide, Finder list view, tap to click, screenshots to `~/Downloads`, autocorrect off |
 | dock | Dock = `dock_apps` + `dock_folders` in `config.yml`, rebuilt with dockutil whenever it differs; apps not installed yet are skipped. Bottom-right hot corner: Quick Note. Pin apps in `config.yml`, not by hand. |
-| ssh | Writes `~/.ssh/config` to use the 1Password agent. Only public keys go to disk. |
+| ssh | Writes `~/.ssh/config` to use the 1Password agent, and adds keys marked `authorize` to `~/.ssh/authorized_keys` so your other machines can log in. Only public keys go to disk. |
 | fonts | Installs paid fonts (Berkeley Mono) from 1Password Documents |
 | autofirma | Imports the FNMT `.p12` from 1Password into the login keychain |
 | dotfiles | Clones `bjufre/.dotfiles` into `~/.config` and `nvim-config` into `~/.config/nvim`, then adds the symlinks |
