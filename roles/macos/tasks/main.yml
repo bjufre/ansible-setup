@@ -44,6 +44,26 @@
     label: "{{ item.domain }} {{ item.key }}"
   notify: Restart UI
 
+# Free ⌘Space for Tinycast's palette: turn off Spotlight's shortcut (symbolic
+# hotkey 64), then apply it without a logout.
+- name: Spotlight off ⌘Space
+  ansible.builtin.shell:
+    executable: /bin/bash
+    cmd: |
+      set -uo pipefail
+      enabled="$(defaults export com.apple.symbolichotkeys - 2>/dev/null | python3 -I -c '
+      import plistlib, sys
+      try: hk = plistlib.loads(sys.stdin.buffer.read()).get("AppleSymbolicHotKeys", {})
+      except Exception: hk = {}
+      print(hk.get("64", {}).get("enabled", True))')"
+      [[ "$enabled" == False ]] && exit 0
+      defaults write com.apple.symbolichotkeys AppleSymbolicHotKeys -dict-add 64 \
+        '<dict><key>enabled</key><false/><key>value</key><dict><key>parameters</key><array><integer>32</integer><integer>49</integer><integer>1048576</integer></array><key>type</key><string>standard</string></dict></dict>'
+      /System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings -u || true
+      echo CHANGED
+  register: spotlight_hotkey
+  changed_when: "'CHANGED' in spotlight_hotkey.stdout"
+
 # English UI with Spanish region formats (euro, metric, Monday first, 24h).
 # System UI switches after logout; apps on their next launch.
 - name: Language and region

@@ -1,42 +1,57 @@
-# Restores the snapshot written by `setup tinycast-export` (stored in dotfiles).
-# Only seeds a Mac that has no Tinycast settings yet; never overwrites.
+# Applies the snapshot written by `setup tinycast-export` (~/.config/tinycast):
+# every key in it is set on this Mac when it differs (hotkeys, features,
+# bindings); keys not in the snapshot are left alone. Runs on every `setup`,
+# so Tinycast's own first-launch defaults get replaced too. After changing
+# Tinycast settings, run `setup tinycast-export` and commit, or they revert.
 - name: Snapshot present?
   ansible.builtin.stat:
     path: "{{ config_dir }}/tinycast/prefs.plist"
   register: tinycast_snapshot
 
-- name: Tinycast already configured?
-  ansible.builtin.command: defaults read com.abueammar.tinycast hotkey.togglePalette
-  register: tinycast_configured
-  changed_when: false
-  check_mode: false
-  failed_when: false
+- name: Apply settings
+  when: tinycast_snapshot.stat.exists
+  ansible.builtin.shell:
+    executable: /bin/bash
+    cmd: |
+      set -euo pipefail
+      tmp="$(mktemp)"; trap 'rm -f "$tmp"' EXIT
+      defaults export "$DOMAIN" "$tmp" 2>/dev/null || plutil -create xml1 "$tmp" 2>/dev/null || printf '%s' '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict/></plist>' >"$tmp"
+      # Merge snapshot over current; exit 3 = already identical.
+      status=0
+      python3 -I - "$tmp" "$SNAPSHOT" <<'PY' || status=$?
+      import plistlib, sys
+      cur_path, snap_path = sys.argv[1], sys.argv[2]
+      cur = plistlib.load(open(cur_path, "rb"))
+      snap = plistlib.load(open(snap_path, "rb"))
+      if all(cur.get(k) == v for k, v in snap.items()):
+          sys.exit(3)
+      cur.update(snap)
+      plistlib.dump(cur, open(cur_path, "wb"))
+      PY
+      (( status == 3 )) && exit 0
+      (( status == 0 )) || exit "$status"
+      running=0; pgrep -xq Tinycast && running=1
+      osascript -e 'quit app "Tinycast"' >/dev/null 2>&1 || true
+      for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -xq Tinycast || break; sleep 0.5; done
+      defaults import "$DOMAIN" "$tmp"
+      (( running )) && open -a Tinycast || true
+      echo CHANGED
+  environment:
+    DOMAIN: com.abueammar.tinycast
+    SNAPSHOT: "{{ config_dir }}/tinycast/prefs.plist"
+  register: tinycast_apply
+  changed_when: "'CHANGED' in tinycast_apply.stdout"
 
-- name: Seed settings
-  when:
-    - tinycast_snapshot.stat.exists
-    - tinycast_configured.rc != 0
-  block:
-    - name: Quit Tinycast
-      ansible.builtin.command: osascript -e 'quit app "Tinycast"'
-      changed_when: false
-      failed_when: false
+- name: Application Support dir
+  ansible.builtin.file:
+    path: "{{ home }}/Library/Application Support/com.abueammar.tinycast"
+    state: directory
+    mode: "0755"
 
-    - name: Import preferences
-      ansible.builtin.command: >-
-        defaults import com.abueammar.tinycast "{{ config_dir }}/tinycast/prefs.plist"
-      changed_when: true
-
-    - name: Application Support dir
-      ansible.builtin.file:
-        path: "{{ home }}/Library/Application Support/com.abueammar.tinycast"
-        state: directory
-        mode: "0755"
-
-    - name: Quicklinks
-      ansible.builtin.copy:
-        src: "{{ config_dir }}/tinycast/quicklinks.sqlite3"
-        dest: "{{ home }}/Library/Application Support/com.abueammar.tinycast/quicklinks.sqlite3"
-        remote_src: true
-        force: false
-        mode: "0644"
+- name: Quicklinks (first time only; Tinycast owns the file afterwards)
+  ansible.builtin.copy:
+    src: "{{ config_dir }}/tinycast/quicklinks.sqlite3"
+    dest: "{{ home }}/Library/Application Support/com.abueammar.tinycast/quicklinks.sqlite3"
+    remote_src: true
+    force: false
+    mode: "0644"
