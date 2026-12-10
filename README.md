@@ -57,6 +57,7 @@ Each `devbox.yml` run first takes an Incus snapshot of the container (`ansible-<
 |---|---|
 | keyboard | Sets key repeat and makes **ABC the only layout**. Colemak-DH is in the Corne firmware, so macOS must read it as US QWERTY. |
 | macos | Dark mode, Dock autohide, Finder list view, tap to click, screenshots to `~/Downloads`, autocorrect off |
+| dock | Dock = `dock_apps` + `dock_folders` in `config.yml`, rebuilt with dockutil whenever it differs; apps not installed yet are skipped. Bottom-right hot corner: Quick Note. Pin apps in `config.yml`, not by hand. |
 | ssh | Writes `~/.ssh/config` to use the 1Password agent. Only public keys go to disk. |
 | fonts | Installs paid fonts (Berkeley Mono) from 1Password Documents |
 | autofirma | Imports the FNMT `.p12` from 1Password into the login keychain |
