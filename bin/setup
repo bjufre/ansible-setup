@@ -16,6 +16,9 @@ OP_AGENT_SOCK="$HOME/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.s
 
 say() { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
 
+# Harmless noise from ansible's ssh-agent module importing DSA support.
+export PYTHONWARNINGS="ignore:DSA is deprecated"
+
 if [[ "${1:-}" == "tinycast-export" ]]; then
   exec "$REPO/bin/tinycast-export"
 fi

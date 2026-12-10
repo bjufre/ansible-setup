@@ -1,10 +1,29 @@
+# `defaults write -<type>` instead of community.general.osx_defaults: the same
+# key can be stored as int on one Mac and bool on another (fresh installs store
+# trackpad Clicking as int), and osx_defaults fails on any type mismatch.
 - name: System defaults
-  community.general.osx_defaults:
-    domain: "{{ item.domain }}"
-    key: "{{ item.key }}"
-    type: "{{ item.type }}"
-    value: "{{ item.value }}"
-    host: "{{ item.host | default(omit) }}"
+  ansible.builtin.shell:
+    executable: /bin/bash
+    cmd: |
+      set -uo pipefail
+      # /bin/bash is 3.2: no empty arrays under set -u, so a plain word.
+      host=""; [[ "$HOST" == currentHost ]] && host=-currentHost
+      # shellcheck disable=SC2086
+      current="$(defaults $host read "$DOMAIN" "$KEY" 2>/dev/null || true)"
+      [[ "$current" == "$WANT" ]] && exit 0
+      # shellcheck disable=SC2086
+      defaults $host write "$DOMAIN" "$KEY" "-$TYPE" "$VALUE"
+      echo CHANGED
+  environment:
+    DOMAIN: "{{ item.domain }}"
+    KEY: "{{ item.key }}"
+    TYPE: "{{ item.type }}"
+    VALUE: "{{ item.value | string | lower if item.type == 'bool' else item.value }}"
+    # What `defaults read` prints when the value is already right.
+    WANT: "{{ ((item.value | bool) | ternary('1', '0')) if item.type == 'bool' else item.value }}"
+    HOST: "{{ item.host | default('') }}"
+  register: macos_default
+  changed_when: "'CHANGED' in macos_default.stdout"
   loop:
     # Appearance / typing
     - { domain: NSGlobalDomain, key: AppleInterfaceStyle, type: string, value: Dark }
