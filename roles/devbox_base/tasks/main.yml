@@ -30,8 +30,8 @@
     name: "{{ ansible_facts.user_id }}"
     shell: /usr/bin/zsh
 
-# The shared .gitconfig signs with op-ssh-sign (macOS app). Here ssh-keygen
-# signs through the forwarded 1Password agent instead; .gitconfig includes
+# The shared ~/.config/git/config signs with op-ssh-sign (macOS app). Here ssh-keygen
+# signs through the forwarded 1Password agent instead; it includes
 # ~/.gitconfig.local last, so this wins.
 - name: Git signing through the forwarded agent
   ansible.builtin.copy:

@@ -20,6 +20,21 @@
     depth: 1
     update: false
 
+# Old layout linked ~/.gitconfig → ~/.config/.gitconfig. While ~/.gitconfig
+# exists git writes `--global` there, so drop the (now dangling) link. A real
+# file is left alone.
+- name: Old ~/.gitconfig link
+  ansible.builtin.stat:
+    path: "{{ home }}/.gitconfig"
+    follow: false
+  register: old_gitconfig
+
+- name: Remove old ~/.gitconfig link
+  when: old_gitconfig.stat.islnk | default(false)
+  ansible.builtin.file:
+    path: "{{ home }}/.gitconfig"
+    state: absent
+
 # Fails (on purpose) if a real file sits at dest: move it away and re-run.
 - name: Symlinks into ~/.config
   ansible.builtin.file:

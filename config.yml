@@ -23,9 +23,9 @@ dotfiles:
   - { repo: "git@github.com:bjufre/.dotfiles.git", dest: "{{ config_dir }}" }
   - { repo: "git@github.com:bjufre/nvim-config.git", dest: "{{ config_dir }}/nvim" }
 
+# git needs none: it reads ~/.config/git/config and ~/.config/git/ignore natively.
 symlinks:
   - { src: "{{ config_dir }}/zsh/.zshrc", dest: "{{ home }}/.zshrc" }
-  - { src: "{{ config_dir }}/.gitconfig", dest: "{{ home }}/.gitconfig" }
   - { src: "{{ config_dir }}/.iex.exs", dest: "{{ home }}/.iex.exs" }
   - { src: "{{ config_dir }}/.pi", dest: "{{ home }}/.pi" }
 
