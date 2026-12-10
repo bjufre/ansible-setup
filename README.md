@@ -23,6 +23,7 @@ setup                          # re-sync everything
 setup --no-brew                # skip brew bundle
 setup --tags keyboard,macos    # only some roles
 setup tinycast-export          # snapshot Tinycast settings into ~/.config/tinycast, then commit them in ~/.config
+setup rex-export               # snapshot Rex themes/font/appearance into ~/.config/rex/app, then commit
 ```
 
 ## pi sessions (one-time copy)
@@ -64,6 +65,7 @@ Each `devbox.yml` run first takes an Incus snapshot of the container (`ansible-<
 | projects | Clones the repos in `config.yml` → `projects` |
 | obsidian | Clones the vault `bjufre/through-the-mist` and registers it with Obsidian. Afterwards the obsidian-git plugin syncs it: pull on open, then commit, push and pull every 10 minutes. |
 | tinycast | Restores the Tinycast settings and quicklinks snapshot, only on a Mac where Tinycast isn't set up yet |
+| rex_app | Links Rex's `Shortcuts` folder to `~/.config/rex/app/shortcuts`. On a Mac without Rex themes yet, imports `~/.config/rex/app/prefs.plist`. `init.lua`, `nvim.lua` and `themes/` come with the dotfiles. |
 | eagle | rustup, then `just setup` (with the Mac's gh token) and `just install`, so `~/.cargo/bin/eagle` exists on every pi host |
 | dotsync | Runs `~/.config/dotsync/dotsync install` **last**: launchd on the Mac, a systemd user timer plus linger on Linux. It auto-pulls `~/.config` and eagle every 2 minutes. |
 
