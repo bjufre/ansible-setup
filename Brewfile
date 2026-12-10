@@ -17,6 +17,7 @@ brew "zoxide"
 brew "just"
 brew "terminal-notifier"
 brew "dockutil"             # roles/dock
+brew "mas"                  # Mac App Store installs below
 
 # ── Git / review ──────────────────────────────────────
 brew "gh"
@@ -92,5 +93,10 @@ cask "tableplus"
 cask "postgres-app"
 cask "mongodb-compass"
 cask "google-drive"
-cask "tailscale-app"        # ships the tailscale CLI too
 cask "autofirma"            # cert imported from 1Password by roles/autofirma
+
+# ── Mac App Store (needs App Store sign-in) ────────────────
+# Tailscale: App Store build, not the tailscale-app cask. The cask installs a
+# system extension, which MDM-managed Macs (Stark) block (OSSystemExtension
+# error 10); this one uses an in-app VPN extension instead.
+mas "Tailscale", id: 1475387142

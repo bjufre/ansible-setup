@@ -64,7 +64,10 @@ fi
 
 if (( run_brew )); then
   say "brew bundle"
-  brew bundle --file "$REPO/Brewfile"
+  # One failed entry (e.g. App Store not signed in) shouldn't block the rest.
+  if ! brew bundle --file "$REPO/Brewfile"; then
+    say "brew bundle: some entries failed (see above); continuing. App Store apps need you signed in to the App Store."
+  fi
 fi
 
 # Everything after this reads secrets and SSH keys from 1Password.
