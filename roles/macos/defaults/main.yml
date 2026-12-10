@@ -1,0 +1,4 @@
+# Preferred languages, in order (System Settings → General → Language & Region).
+macos_languages: [en-ES, es-ES]
+# Region formats: English text, Spain's currency/units/calendar.
+macos_locale: en_ES

@@ -43,3 +43,23 @@
   loop_control:
     label: "{{ item.domain }} {{ item.key }}"
   notify: Restart UI
+
+# English UI with Spanish region formats (euro, metric, Monday first, 24h).
+# System UI switches after logout; apps on their next launch.
+- name: Language and region
+  ansible.builtin.shell:
+    executable: /bin/bash
+    cmd: |
+      set -uo pipefail
+      read -r -a LANGS <<<"$LANGS_LIST"
+      current="$(defaults read -g AppleLanguages 2>/dev/null | tr -d ' \n"()' || true)"
+      locale="$(defaults read -g AppleLocale 2>/dev/null || true)"
+      [[ "$current" == "$(IFS=,; echo "${LANGS[*]}")" && "$locale" == "$LOCALE" ]] && exit 0
+      defaults write -g AppleLanguages -array "${LANGS[@]}"
+      defaults write -g AppleLocale -string "$LOCALE"
+      echo CHANGED
+  environment:
+    LANGS_LIST: "{{ macos_languages | join(' ') }}"
+    LOCALE: "{{ macos_locale }}"
+  register: macos_lang
+  changed_when: "'CHANGED' in macos_lang.stdout"
