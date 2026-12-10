@@ -27,6 +27,7 @@
     - { role: runtimes, tags: [runtimes] }
     - { role: projects, tags: [projects] }
     - { role: eagle, tags: [eagle] }
+    - { role: pi, tags: [pi] }
     - { role: docker, tags: [docker] }
     - { role: tailscale, tags: [tailscale] }
     - { role: dotsync, tags: [dotsync] }   # last: captures PATH

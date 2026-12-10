@@ -49,6 +49,7 @@ brew "caddy"
 brew "erlang"               # needed by mise elixir and gleam
 brew "gleam"
 brew "python"               # tracks latest python3
+brew "libyaml"              # mise ruby build (psych)
 brew "bun"                  # global packages (pi) land in ~/.bun/bin
 brew "bob"                  # neovim version manager
 

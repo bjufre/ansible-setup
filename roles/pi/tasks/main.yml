@@ -1,0 +1,20 @@
+# First-time pi setup from the dotfiles. dotsync repeats these steps only when
+# a pull changes them, so a fresh machine needs them once. Needs eagle first:
+# settings.json loads ../../../code/eagle/integrations/pi.
+- name: pi
+  environment:
+    PATH: "{{ home }}/.bun/bin:{{ home }}/.cargo/bin:{{ home }}/.local/share/mise/shims:{{ home }}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+    PI_CODING_AGENT_DIR: "{{ config_dir }}/.pi/agent"
+  block:
+    - name: Extension dependencies (bun install)
+      ansible.builtin.command: bun install
+      args:
+        chdir: "{{ config_dir }}/.pi/agent"
+        creates: "{{ config_dir }}/.pi/agent/node_modules"
+
+    - name: pi packages + patches
+      ansible.builtin.shell:
+        cmd: pi update --extensions --no-approve && bun run patch:packages
+        chdir: "{{ config_dir }}/.pi/agent"
+      register: pi_update
+      changed_when: false   # idempotent; always cheap to re-run
