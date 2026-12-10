@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Snapshot the Rex app's preferences into the dotfiles (~/.config/rex/app).
+# Commit the result in ~/.config; roles/rex_app restores it on a new Mac.
+#
+# Everything else is already live in ~/.config/rex: init.lua, nvim.lua,
+# themes/, and app/shortcuts/ (the app's Shortcuts folder links there).
+# Preferences can't be linked (macOS replaces symlinked plists), hence this
+# snapshot: custom themes + which are active, font, layout, terminal look.
+# Skipped on purpose: per-machine state (focused session, activity seen, server
+# routes and sync servers, client label, updater state).
+set -euo pipefail
+
+DOMAIN="com.superlogical.rex"
+OUT="$HOME/.config/rex/app"
+
+mkdir -p "$OUT"
+
+# Python, not plutil: keys contain dots (plutil reads them as paths) and the
+# custom themes are binary data (no JSON round-trip).
+defaults export "$DOMAIN" - | python3 -I -c '
+import plistlib, re, sys
+keep = re.compile(r"^(Workspace\.|Shortcuts\.|rex\.agents\.|rex\.developer-mode-enabled$|rex\.server\.(automatic-restart-enabled|block-plugin-reload-enabled)$)")
+drop = {"Workspace.lastFocusedSession", "Workspace.programActivitySeen", "Workspace.activityGroupingResetToPriority"}
+prefs = plistlib.loads(sys.stdin.buffer.read())
+kept = {k: v for k, v in prefs.items() if keep.match(k) and k not in drop}
+plistlib.dump(kept, open(sys.argv[1], "wb"), fmt=plistlib.FMT_XML, sort_keys=True)
+' "$OUT/prefs.plist"
+
+echo "Exported to $OUT — commit it in ~/.config"

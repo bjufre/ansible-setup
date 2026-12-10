@@ -1,0 +1,50 @@
+# Rex config lives in ~/.config/rex (dotfiles): init.lua, nvim.lua, themes/,
+# app/shortcuts/ (linked into the app), app/prefs.plist (snapshot from
+# `setup rex-export`). Rex itself is installed by hand; this can run before
+# or after that.
+- name: Rex app support dir
+  ansible.builtin.file:
+    path: "{{ rex_support }}"
+    state: directory
+    mode: "0755"
+
+- name: Existing Shortcuts folder
+  ansible.builtin.stat:
+    path: "{{ rex_support }}/Shortcuts"
+    follow: false
+  register: rex_shortcuts
+
+# A fresh Rex creates a default Shortcuts folder; keep it aside, never delete.
+- name: Move the app's own Shortcuts folder aside
+  when: rex_shortcuts.stat.exists and not rex_shortcuts.stat.islnk
+  ansible.builtin.command: >-
+    mv "{{ rex_support }}/Shortcuts"
+    "{{ rex_support }}/Shortcuts.bak-{{ now(fmt='%Y%m%d-%H%M%S') }}"
+  changed_when: true
+
+- name: Shortcuts → ~/.config/rex/app/shortcuts
+  ansible.builtin.file:
+    src: "{{ config_dir }}/rex/app/shortcuts"
+    dest: "{{ rex_support }}/Shortcuts"
+    state: link
+
+- name: Rex already has custom themes?
+  ansible.builtin.command: defaults read com.superlogical.rex Workspace.customThemes
+  register: rex_configured
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+# Only seeds a Mac where Rex has no custom themes yet; never overwrites.
+- name: Seed preferences (themes, font, appearance)
+  when: rex_configured.rc != 0
+  block:
+    - name: Quit Rex
+      ansible.builtin.command: osascript -e 'quit app "Rex"'
+      changed_when: false
+      failed_when: false
+
+    - name: Import preferences
+      ansible.builtin.command: >-
+        defaults import com.superlogical.rex "{{ config_dir }}/rex/app/prefs.plist"
+      changed_when: true

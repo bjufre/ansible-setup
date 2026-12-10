@@ -5,6 +5,7 @@
 #   setup --no-brew               skip `brew bundle`
 #   setup --tags keyboard,macos   only some roles (any ansible-playbook flag works)
 #   setup tinycast-export         snapshot Tinycast settings into ~/.config/tinycast
+#   setup rex-export              snapshot Rex app settings + shortcuts into ~/.config/rex/app
 #   setup pi-sessions <area> [user@]host  one-time copy of pi sessions (areas in config.yml)
 #   setup devbox-host [user@]host provision the MS-A2 (Incus host + containers) over SSH
 #   setup devbox [user@]host      provision a dev container (e.g. bj@cdog) over SSH
@@ -21,6 +22,10 @@ export PYTHONWARNINGS="ignore:DSA is deprecated"
 
 if [[ "${1:-}" == "tinycast-export" ]]; then
   exec "$REPO/bin/tinycast-export"
+fi
+
+if [[ "${1:-}" == "rex-export" ]]; then
+  exec "$REPO/bin/rex-export"
 fi
 
 if [[ "${1:-}" == "pi-sessions" ]]; then

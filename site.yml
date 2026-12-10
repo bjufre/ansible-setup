@@ -21,4 +21,5 @@
     - { role: pi, tags: [pi] }
     - { role: obsidian, tags: [obsidian] }
     - { role: tinycast, tags: [tinycast] }
+    - { role: rex_app, tags: [rex] }
     - { role: dotsync, tags: [dotsync] }   # last: captures PATH
