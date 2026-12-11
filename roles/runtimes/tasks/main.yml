@@ -15,10 +15,20 @@
       register: mise_install
       changed_when: "'all tools are installed' not in mise_install.stderr"
 
+    # BOB_CONFIG (dotfiles) pins the install to ~/.local/share/bob, which zshrc
+    # puts on PATH; bob's own macOS default (~/Library/Application Support) isn't.
+    - name: bob downloads dir (bob requires it to exist)
+      ansible.builtin.file:
+        path: "{{ home }}/.local/share/bob"
+        state: directory
+        mode: "0755"
+
     - name: Neovim via bob
       ansible.builtin.command: bob use {{ nvim_version }}
       args:
         creates: "{{ home }}/.local/share/bob/nvim-bin/nvim"
+      environment:
+        BOB_CONFIG: "{{ config_dir }}/bob/config.toml"
 
     - name: Claude Code
       ansible.builtin.shell:
