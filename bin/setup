@@ -21,6 +21,16 @@ say() { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
 # Harmless noise from ansible's ssh-agent module importing DSA support.
 export PYTHONWARNINGS="ignore:DSA is deprecated"
 
+# Update this repo before anything else (every subcommand), then restart so
+# the rest runs the new code. Skipped when there are local edits.
+if [[ -z "${SETUP_UPDATED:-}" && -z "$(git -C "$REPO" status --porcelain)" ]]; then
+  before="$(git -C "$REPO" rev-parse HEAD)"
+  git -C "$REPO" pull --ff-only --quiet || say "Could not update $REPO; using local copy"
+  if [[ "$(git -C "$REPO" rev-parse HEAD)" != "$before" ]]; then
+    SETUP_UPDATED=1 exec "$REPO/bin/setup" "$@"
+  fi
+fi
+
 if [[ "${1:-}" == "tinycast-export" ]]; then
   exec "$REPO/bin/tinycast-export"
 fi
@@ -67,10 +77,6 @@ if [[ "${1:-}" == "--no-brew" ]]; then
 fi
 
 eval "$(/opt/homebrew/bin/brew shellenv)"
-
-if [[ -z "$(git -C "$REPO" status --porcelain)" ]]; then
-  git -C "$REPO" pull --ff-only --quiet || say "Could not update $REPO; using local copy"
-fi
 
 if (( run_brew )); then
   say "brew bundle"
