@@ -22,6 +22,14 @@
     executable: /bin/bash
     cmd: |
       set -euo pipefail
+      scopes="$(gh auth status --hostname github.com 2>&1 | grep -i 'token scopes' || true)"
+      for s in admin:public_key admin:ssh_signing_key; do
+        if [[ "$scopes" != *"'$s'"* ]]; then
+          echo "gh on this Mac lacks the $s scope. Run:" >&2
+          echo "  gh auth refresh -h github.com -s admin:public_key,admin:ssh_signing_key" >&2
+          exit 1
+        fi
+      done
       body="$(awk '{print $2}' <<<"$PUBKEY")"
       tmp="$(mktemp)"; trap 'rm -f "$tmp"' EXIT
       printf '%s\n' "$PUBKEY" >"$tmp"

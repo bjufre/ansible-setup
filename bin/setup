@@ -94,7 +94,9 @@ done
 
 if ! gh auth status >/dev/null 2>&1; then
   say "GitHub CLI login"
-  gh auth login --hostname github.com --git-protocol ssh --skip-ssh-key --web
+  # Key scopes: roles/machine_key registers VM keys (login + signing).
+  gh auth login --hostname github.com --git-protocol ssh --skip-ssh-key --web \
+    --scopes admin:public_key,admin:ssh_signing_key
 fi
 
 say "ansible-playbook"
