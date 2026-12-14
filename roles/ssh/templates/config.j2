@@ -1,4 +1,7 @@
-# Managed by ansible-setup (roles/ssh). Local edits are overwritten.
+# Managed by ansible-setup (roles/ssh). Local edits are overwritten:
+# put machine-specific hosts (work VMs, jump hosts) in ~/.ssh/config.local.
+# It's read first, so its settings win.
+Include ~/.ssh/config.local
 {% for key in ssh_keys %}
 {% for h in key.hosts %}
 

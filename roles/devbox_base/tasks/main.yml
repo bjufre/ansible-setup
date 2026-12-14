@@ -14,15 +14,18 @@
       - sqlite3
       - build-essential
       - pkg-config
-      - autoconf
-      - m4
       - libssl-dev
       - libyaml-dev
       - zlib1g-dev
       - libffi-dev
       - libreadline-dev
       - libncurses-dev
-      - libgmp-dev
+
+- name: Erlang build deps (skipped where mise disables erlang)
+  when: "'erlang' not in devbox_mise_disable | default([])"
+  become: true
+  ansible.builtin.apt:
+    name: [autoconf, m4, libgmp-dev]
 
 - name: zsh as login shell
   become: true

@@ -37,6 +37,14 @@
   loop_control:
     label: "{{ item.item.item }}"
 
+# Never overwritten; the managed config includes it first.
+- name: ~/.ssh/config.local
+  ansible.builtin.copy:
+    dest: "{{ home }}/.ssh/config.local"
+    content: "# Machine-specific SSH hosts (not managed by ansible-setup).\n"
+    force: false
+    mode: "0600"
+
 - name: ssh config
   ansible.builtin.template:
     src: config.j2
