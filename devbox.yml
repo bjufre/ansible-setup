@@ -12,6 +12,7 @@
   vars:
     devbox_forward_agent: true
     devbox_docker: true
+    devbox_tailscale: true
     devbox_machine_key: false        # true: own SSH key, registered on GitHub
     ansible_ssh_extra_args: "{{ '-o ForwardAgent=yes' if devbox_forward_agent else '-o ForwardAgent=no' }}"
     home: "{{ ansible_facts.env.HOME }}"
@@ -35,5 +36,5 @@
     - { role: eagle, tags: [eagle] }
     - { role: pi, tags: [pi] }
     - { role: docker, tags: [docker], when: devbox_docker }
-    - { role: tailscale, tags: [tailscale] }
+    - { role: tailscale, tags: [tailscale], when: devbox_tailscale }
     - { role: dotsync, tags: [dotsync] }   # last: captures PATH

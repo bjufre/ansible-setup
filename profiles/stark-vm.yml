@@ -12,6 +12,9 @@ eagle_gh_token_from_mac: false
 # Only these runtimes from ~/.config/mise/config.toml; the rest are skipped.
 devbox_mise_disable: [elixir, erlang]
 
-# Stark's tailnet runs on Headscale (self-hosted Tailscale control server).
-tailscale_login_server: https://headscale.example.invalid   # TODO: Stark's Headscale URL
-tailscale_authkey_item: Stark headscale auth key            # 1Password API Credential (credential field)
+# No Tailscale: Rex and SSH already reach the VM over Stark's network.
+# To join Stark's tailnet (Headscale) later: set devbox_tailscale: true, fill
+# in their URL, and store their pre-auth key in 1Password under that name.
+devbox_tailscale: false
+# tailscale_login_server: https://<stark-headscale>
+# tailscale_authkey_item: Stark headscale auth key   # API Credential, credential field

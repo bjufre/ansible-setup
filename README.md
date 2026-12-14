@@ -36,7 +36,7 @@ A profile switches parts of `devbox.yml` for machines that someone else administ
 - **No forwarding:** your 1Password agent and the Mac's GitHub token stay off the VM. Its admins have root, so either would be usable by them while you're connected.
 - **Own SSH key:** generated on the VM and added to your GitHub account (login and signing) as `stark-vm`. Revoke it there on its own.
 - **No Docker; Node, pnpm, Go and Ruby only:** elixir and erlang are skipped through mise's `disable_tools`.
-- **Tailscale through Stark's Headscale:** `tailscale_login_server`, with the auth key from 1Password (`Stark headscale auth key`).
+- **No Tailscale:** Rex and SSH reach the VM over Stark's network. The profile can turn it on through Stark's Headscale (`devbox_tailscale`, `tailscale_login_server`).
 
 ## pi sessions (one-time copy)
 
