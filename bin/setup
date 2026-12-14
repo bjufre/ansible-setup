@@ -9,6 +9,7 @@
 #   setup pi-sessions <area> [user@]host  one-time copy of pi sessions (areas in config.yml)
 #   setup devbox-host [user@]host provision the MS-A2 (Incus host + containers) over SSH
 #   setup devbox [user@]host      provision a dev container (e.g. bj@cdog) over SSH
+#   setup vm <profile> [user@]host  same play with profiles/<profile>.yml (e.g. stark-vm)
 #                                 (add -K to either if sudo needs a password)
 set -euo pipefail
 
@@ -33,6 +34,15 @@ if [[ "${1:-}" == "pi-sessions" ]]; then
   exec "$REPO/bin/pi-sessions" "$@"
 fi
 
+profile_args=()
+if [[ "${1:-}" == "vm" ]]; then
+  profile="${2:?usage: setup vm <profile> [user@]host [ansible-playbook args]}"
+  [[ -f "$REPO/profiles/$profile.yml" ]] || { echo "No profile: $REPO/profiles/$profile.yml" >&2; exit 1; }
+  profile_args=(-e "@$REPO/profiles/$profile.yml")
+  shift 2
+  set -- devbox "$@"
+fi
+
 if [[ "${1:-}" == "devbox" || "${1:-}" == "devbox-host" ]]; then
   playbook="$1.yml"
   target="${2:?usage: setup $1 [user@]host [ansible-playbook args]}"
@@ -47,7 +57,7 @@ if [[ "${1:-}" == "devbox" || "${1:-}" == "devbox-host" ]]; then
   cd "$REPO"
   ansible-galaxy collection install -r requirements.yml >/dev/null
   # ${a[@]+...}: empty arrays are "unbound" under set -u in macOS bash 3.2
-  exec ansible-playbook "$playbook" -i "${target#*@}," ${user_args[@]+"${user_args[@]}"} "$@"
+  exec ansible-playbook "$playbook" -i "${target#*@}," ${user_args[@]+"${user_args[@]}"} ${profile_args[@]+"${profile_args[@]}"} "$@"
 fi
 
 run_brew=1

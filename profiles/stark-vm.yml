@@ -1,0 +1,17 @@
+# Stark remote VM (Ubuntu, administered by Stark): `setup vm stark-vm user@host`.
+# Their admins have root there, so nothing personal is forwarded or borrowed:
+# the VM gets its own SSH key (revocable on GitHub on its own) and no GitHub
+# token from the Mac.
+devbox_incus_host: ""                # not an Incus container: no snapshot
+devbox_forward_agent: false
+devbox_machine_key: true
+machine_key_title: stark-vm
+devbox_docker: false
+eagle_gh_token_from_mac: false
+
+# Only these runtimes from ~/.config/mise/config.toml; the rest are skipped.
+devbox_mise_disable: [elixir, erlang]
+
+# Stark's tailnet runs on Headscale (self-hosted Tailscale control server).
+tailscale_login_server: https://headscale.example.invalid   # TODO: Stark's Headscale URL
+tailscale_authkey_item: Stark headscale auth key            # 1Password API Credential (credential field)

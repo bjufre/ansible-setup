@@ -1,0 +1,50 @@
+# Own SSH key for machines other people administer (profiles/stark-vm.yml):
+# used for git (GitHub auth) and commit signing, registered on your GitHub
+# account from the Mac. Revoke it there on its own: Settings → SSH keys.
+- name: SSH key
+  ansible.builtin.command: >-
+    ssh-keygen -t ed25519 -N "" -C "{{ machine_key_title }}"
+    -f {{ home }}/.ssh/id_ed25519
+  args:
+    creates: "{{ home }}/.ssh/id_ed25519"
+
+- name: Read public key
+  ansible.builtin.slurp:
+    src: "{{ home }}/.ssh/id_ed25519.pub"
+  register: machine_pubkey_raw
+
+- name: Register on GitHub (from the Mac's gh)
+  when: machine_key_register | default(true)   # false only for local tests
+  delegate_to: localhost
+  vars:
+    machine_pubkey: "{{ machine_pubkey_raw.content | b64decode | trim }}"
+  ansible.builtin.shell:
+    executable: /bin/bash
+    cmd: |
+      set -euo pipefail
+      body="$(awk '{print $2}' <<<"$PUBKEY")"
+      tmp="$(mktemp)"; trap 'rm -f "$tmp"' EXIT
+      printf '%s\n' "$PUBKEY" >"$tmp"
+      for kind in authentication signing; do
+        endpoint=user/keys; [[ $kind == signing ]] && endpoint=user/ssh_signing_keys
+        if ! gh api "$endpoint" --paginate --jq '.[].key' | awk '{print $2}' | grep -qxF "$body"; then
+          gh ssh-key add "$tmp" --title "$TITLE" --type "$kind" >/dev/null
+          echo "ADDED $kind"
+        fi
+      done
+  environment:
+    PUBKEY: "{{ machine_pubkey }}"
+    TITLE: "{{ machine_key_title }}"
+  register: machine_key_gh
+  changed_when: "'ADDED' in machine_key_gh.stdout"
+
+# devbox_base wrote ~/.gitconfig.local for agent signing; sign with this key.
+- name: Sign commits with this key
+  ansible.builtin.copy:
+    dest: "{{ home }}/.gitconfig.local"
+    mode: "0644"
+    content: |
+      [user]
+      	signingkey = {{ home }}/.ssh/id_ed25519.pub
+      [gpg "ssh"]
+      	program = ssh-keygen

@@ -1,5 +1,11 @@
 # Managed by ansible-setup (roles/devbox_tools). Devbox counterpart of the
 # Brewfile's CLI section; runtimes stay in ~/.config/mise/config.toml.
+{% if devbox_mise_disable | default([]) %}
+[settings]
+# This machine skips these, even when ~/.config/mise/config.toml lists them.
+disable_tools = {{ devbox_mise_disable | to_json }}
+
+{% endif %}
 [tools]
 # Shell / CLI
 bat = "latest"
@@ -32,6 +38,8 @@ hyperfine = "latest"
 "github:boyter/scc" = "latest"
 
 # Runtimes the Mac gets from brew
-erlang = "27"        # for elixir 1.19-otp-27 in the user config
+{% if 'erlang' not in devbox_mise_disable | default([]) %}
+erlang = "27"
+{% endif %}        # for elixir 1.19-otp-27 in the user config
 bun = "latest"
 bob = "latest"

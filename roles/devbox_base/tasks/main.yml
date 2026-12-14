@@ -34,6 +34,7 @@
 # signs through the forwarded 1Password agent instead; it includes
 # ~/.gitconfig.local last, so this wins.
 - name: Git signing through the forwarded agent
+  when: not (devbox_machine_key | default(false))   # roles/machine_key writes it then
   ansible.builtin.copy:
     dest: "{{ home }}/.gitconfig.local"
     mode: "0644"

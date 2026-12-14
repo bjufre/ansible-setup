@@ -11,15 +11,16 @@
         cmd: curl -fsSL https://sh.rustup.rs | sh -s -- -y --default-toolchain none --no-modify-path
         creates: "{{ home }}/.cargo/bin/rustup"
 
-    # `gh release download` needs auth; borrow the Mac's gh token for this one
-    # command (pipe lookups run on the controller) so the box needs no gh login.
+    # Faster with gh; without a login eagle's script downloads the public release
+    # directly. Machines others administer (eagle_gh_token_from_mac: false) never
+    # see the Mac's token.
     - name: just setup (OpenTUI native lib)
       ansible.builtin.command: just setup
       args:
         chdir: "{{ eagle_dir }}"
         creates: "{{ eagle_dir }}/vendor/opentui-native"
       environment:
-        GH_TOKEN: "{{ lookup('ansible.builtin.pipe', 'gh auth token') }}"
+        GH_TOKEN: "{{ lookup('ansible.builtin.pipe', 'gh auth token') if eagle_gh_token_from_mac | default(true) else '' }}"
       no_log: true
 
     - name: just install (eagle → ~/.cargo/bin)

@@ -1,14 +1,19 @@
-# Ubuntu devbox, provisioned from the Mac over SSH:
-#   setup devbox user@host [--tags tools] [-K]
-# Your 1Password SSH agent is forwarded, so git clones and commit signing on
-# the box use the Mac's key; no private key is ever copied there.
-- name: Devbox (Ubuntu)
+# Ubuntu dev machine, provisioned from the Mac over SSH:
+#   setup devbox user@host [--tags tools] [-K]          your own box (cdog)
+#   setup vm <profile> user@host                        e.g. stark-vm (profiles/)
+# Defaults (own box): your 1Password SSH agent is forwarded, so git and commit
+# signing use the Mac's key and no private key lives there. A profile can
+# switch to a machine-only key instead (machines other people administer).
+- name: Dev machine (Ubuntu)
   hosts: all
   gather_facts: true
   vars_files:
     - config.yml
   vars:
-    ansible_ssh_extra_args: -o ForwardAgent=yes
+    devbox_forward_agent: true
+    devbox_docker: true
+    devbox_machine_key: false        # true: own SSH key, registered on GitHub
+    ansible_ssh_extra_args: "{{ '-o ForwardAgent=yes' if devbox_forward_agent else '-o ForwardAgent=no' }}"
     home: "{{ ansible_facts.env.HOME }}"
     config_dir: "{{ home }}/.config"
     tailscale_hostname: "{{ ansible_facts.hostname }}"
@@ -22,12 +27,13 @@
       tags: [always]
   roles:
     - { role: devbox_base, tags: [base] }
+    - { role: machine_key, tags: [key], when: devbox_machine_key }
     - { role: dotfiles, tags: [dotfiles] }
     - { role: devbox_tools, tags: [tools] }
     - { role: runtimes, tags: [runtimes] }
     - { role: projects, tags: [projects] }
     - { role: eagle, tags: [eagle] }
     - { role: pi, tags: [pi] }
-    - { role: docker, tags: [docker] }
+    - { role: docker, tags: [docker], when: devbox_docker }
     - { role: tailscale, tags: [tailscale] }
     - { role: dotsync, tags: [dotsync] }   # last: captures PATH
