@@ -27,6 +27,19 @@
   ansible.builtin.apt:
     name: [autoconf, m4, libgmp-dev]
 
+# Prompt label shown first by starship (custom.devbox in the dotfiles).
+- name: Prompt label dir
+  ansible.builtin.file:
+    path: "{{ home }}/.local/state"
+    state: directory
+    mode: "0755"
+
+- name: Prompt label
+  ansible.builtin.copy:
+    dest: "{{ home }}/.local/state/prompt-label"
+    content: "{{ devbox_prompt_label | default('bj.' ~ ansible_facts.hostname) }}\n"
+    mode: "0644"
+
 - name: zsh as login shell
   become: true
   ansible.builtin.user:

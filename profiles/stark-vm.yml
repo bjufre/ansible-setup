@@ -7,6 +7,7 @@ devbox_forward_agent: false
 devbox_machine_key: true
 machine_key_title: stark-vm
 devbox_docker: false
+devbox_prompt_label: bj.z8          # shown first in the shell prompt
 eagle_gh_token_from_mac: false
 
 # Only these runtimes from ~/.config/mise/config.toml; the rest are skipped.
