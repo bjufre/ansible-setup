@@ -1,0 +1,95 @@
+# Renders the devbox autoinstall (devbox/user-data.j2) onto a CIDATA volume:
+#   setup devbox-usb            real: secrets from 1Password (created if missing)
+#   setup devbox-usb --test     QEMU test: dummy secrets, /dev/vda+vdb, cidata.iso
+# Ubuntu Server's installer finds the config on any volume labelled CIDATA.
+- name: Devbox install USB
+  hosts: localhost
+  gather_facts: false
+  vars_files:
+    - config.yml
+  vars:
+    usb_test: false
+    usb_out: "{{ lookup('env', 'HOME') }}/Downloads/devbox-usb"
+    usb_hostname: devbox
+    usb_username: bj
+    usb_timezone: Europe/Madrid
+    usb_disk_a: "{{ '/dev/vda' if usb_test else '/dev/nvme0n1' }}"
+    usb_disk_b: "{{ '/dev/vdb' if usb_test else '/dev/nvme1n1' }}"
+    usb_root_size: "{{ '8G' if usb_test else '80G' }}"
+    openssl: /opt/homebrew/opt/openssl@3/bin/openssl
+  tasks:
+    - name: Secrets (1Password; created on first use)
+      when: not usb_test
+      ansible.builtin.shell:
+        executable: /bin/bash
+        cmd: |
+          set -euo pipefail
+          for item in "{{ devbox_disk_item }}" "{{ devbox_login_item }}"; do
+            # </dev/null: with piped stdin (ansible), `op item create` expects a JSON template.
+            op item get "$item" --vault "{{ op_vault }}" >/dev/null 2>&1 </dev/null ||
+              op item create --category Password --vault "{{ op_vault }}" --title "$item" \
+                --generate-password=32,letters,digits >/dev/null </dev/null
+          done
+      changed_when: false
+
+    - name: Secret values
+      ansible.builtin.set_fact:
+        usb_luks_passphrase: >-
+          {{ 'test-disk-passphrase' if usb_test else
+             lookup('ansible.builtin.pipe', 'op read "op://' ~ op_vault ~ '/' ~ devbox_disk_item ~ '/password"') }}
+        usb_login_password: >-
+          {{ 'test-login-password' if usb_test else
+             lookup('ansible.builtin.pipe', 'op read "op://' ~ op_vault ~ '/' ~ devbox_login_item ~ '/password"') }}
+        usb_pubkey: "{{ lookup('ansible.builtin.pipe', 'op read \"op://' ~ op_vault ~ '/' ~ ssh_keys[0].item ~ '/public key\"') }}"
+      no_log: true
+
+    - name: Login password hash
+      ansible.builtin.command:
+        cmd: "{{ openssl }} passwd -6 -stdin"
+        stdin: "{{ usb_login_password }}"
+      register: usb_hash
+      changed_when: false
+      no_log: true
+
+    - name: Output dir
+      ansible.builtin.file:
+        path: "{{ usb_out }}"
+        state: directory
+        mode: "0700"
+
+    - name: user-data
+      ansible.builtin.template:
+        src: devbox/user-data.j2
+        dest: "{{ usb_out }}/user-data"
+        mode: "0600"
+      vars:
+        usb_password_hash: "{{ usb_hash.stdout }}"
+      no_log: true
+
+    - name: meta-data
+      ansible.builtin.copy:
+        dest: "{{ usb_out }}/meta-data"
+        content: "instance-id: {{ usb_hostname }}-install\n"
+        mode: "0600"
+
+    - name: Validate YAML
+      ansible.builtin.command: "yq '.autoinstall.version' {{ usb_out }}/user-data"
+      changed_when: false
+
+    - name: CIDATA ISO (QEMU test)
+      when: usb_test
+      ansible.builtin.shell: |
+        rm -f "{{ usb_out }}/cidata.iso"
+        hdiutil makehybrid -quiet -iso -joliet -default-volume-name CIDATA \
+          -o "{{ usb_out }}/cidata.iso" "{{ usb_out }}" -hide-joliet cidata.iso -hide-iso cidata.iso
+      changed_when: true
+
+    - name: Next steps
+      when: not usb_test
+      ansible.builtin.debug:
+        msg:
+          - "Config written to {{ usb_out }} (user-data, meta-data)."
+          - "Copy both onto a FAT32 USB volume named CIDATA (second stick), e.g.:"
+          - "  diskutil eraseDisk FAT32 CIDATA MBRFormat /dev/diskN   # check N with `diskutil list`!"
+          - "  cp {{ usb_out }}/user-data {{ usb_out }}/meta-data /Volumes/CIDATA/"
+          - "Boot the Ubuntu Server ISO stick with the CIDATA stick plugged in. Wipe both after."

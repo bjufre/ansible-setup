@@ -84,6 +84,7 @@
     stdin: |
       export NAME={{ ctr.name | quote }}
       export DEVUSER={{ ansible_facts.user_id | quote }}
+      export DEVHOME={{ ctr.home | default('') | quote }}
       export PUBKEY={{ bootstrap_pubkey | quote }}
       export TS_AUTHKEY={{ bootstrap_ts_authkey | quote }}
       {{ lookup('ansible.builtin.file', 'bootstrap.sh') }}

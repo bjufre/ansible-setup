@@ -1,5 +1,5 @@
 # Runs once as root inside a fresh Incus container (stdin of `incus exec`).
-# Env: NAME, DEVUSER, PUBKEY, TS_AUTHKEY.
+# Env: NAME, DEVUSER, DEVHOME (optional; default /home/$DEVUSER), PUBKEY, TS_AUTHKEY.
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 # The ansible task is no_log (auth key); read this inside the container on failure.
@@ -8,7 +8,16 @@ exec >/var/log/devbox-bootstrap.log 2>&1
 apt-get update -qq
 apt-get install -y -qq openssh-server sudo curl ca-certificates python3 >/dev/null
 
-id "$DEVUSER" >/dev/null 2>&1 || useradd -m -s /bin/bash -G sudo "$DEVUSER"
+if ! id "$DEVUSER" >/dev/null 2>&1; then
+  # A custom home (e.g. /Users/bj) keeps absolute paths identical to the Mac.
+  if [ -n "${DEVHOME:-}" ]; then
+    mkdir -p "$(dirname "$DEVHOME")"
+    useradd -m -d "$DEVHOME" -s /bin/bash -G sudo "$DEVUSER"
+    [ "$DEVHOME" = "/home/$DEVUSER" ] || ln -sfn "$DEVHOME" "/home/$DEVUSER"
+  else
+    useradd -m -s /bin/bash -G sudo "$DEVUSER"
+  fi
+fi
 echo "$DEVUSER ALL=(ALL) NOPASSWD:ALL" >/etc/sudoers.d/90-devuser
 chmod 440 /etc/sudoers.d/90-devuser
 

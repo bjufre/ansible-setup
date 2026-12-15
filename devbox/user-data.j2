@@ -1,0 +1,64 @@
+#cloud-config
+# Ubuntu Server autoinstall for the devbox, rendered by `setup devbox-usb`.
+# Contains the disk passphrase and login hash: wipe the USB after installing.
+#
+# Layout (both NVMe disks are WIPED):
+#   {{ usb_disk_a }}: 1 ESP (vfat /boot/efi) | 2 /boot (ext4) | 3 LUKS2 → ext4 /
+#                     | 4 LUKS2 → srv_a
+#   {{ usb_disk_b }}: 1 LUKS2 → srv_b
+#   /srv = btrfs raid1 over srv_a + srv_b (late-commands; curtin can't do multi-device btrfs)
+#   no swap partition (zram from roles/host_reliability)
+# Unlock: passphrase at first boot; `setup devbox-host` then enrolls the TPM for
+# root and gives srv_a/srv_b keyfiles on the encrypted root (roles/disk_tpm).
+autoinstall:
+  version: 1
+  locale: en_US.UTF-8
+  keyboard:
+    layout: us
+  timezone: {{ usb_timezone }}
+  identity:
+    hostname: {{ usb_hostname }}
+    username: {{ usb_username }}
+    # Console + sudo only (SSH is key-only); stored in 1Password.
+    password: "{{ usb_password_hash }}"
+  ssh:
+    install-server: true
+    allow-pw: false
+    authorized-keys:
+      - "{{ usb_pubkey }}"
+  packages:
+    - btrfs-progs
+    - cryptsetup
+    - tpm2-tools
+    - python3
+  storage:
+    swap:
+      size: 0
+    config:
+      - { type: disk, id: disk-a, path: {{ usb_disk_a }}, ptable: gpt, wipe: superblock-recursive, preserve: false }
+      - { type: disk, id: disk-b, path: {{ usb_disk_b }}, ptable: gpt, wipe: superblock-recursive, preserve: false }
+
+      - { type: partition, id: part-esp, device: disk-a, number: 1, size: 1G, flag: boot, grub_device: true, preserve: false }
+      - { type: partition, id: part-boot, device: disk-a, number: 2, size: 2G, preserve: false }
+      - { type: partition, id: part-root, device: disk-a, number: 3, size: {{ usb_root_size }}, preserve: false }
+      - { type: partition, id: part-srv-a, device: disk-a, number: 4, size: -1, preserve: false }
+      - { type: partition, id: part-srv-b, device: disk-b, number: 1, size: -1, preserve: false }
+
+      - { type: format, id: fmt-esp, volume: part-esp, fstype: fat32, preserve: false }
+      - { type: format, id: fmt-boot, volume: part-boot, fstype: ext4, preserve: false }
+
+      - { type: dm_crypt, id: crypt-root, volume: part-root, dm_name: root, key: "{{ usb_luks_passphrase }}", preserve: false }
+      - { type: format, id: fmt-root, volume: crypt-root, fstype: ext4, preserve: false }
+      - { type: dm_crypt, id: crypt-srv-a, volume: part-srv-a, dm_name: srv_a, key: "{{ usb_luks_passphrase }}", preserve: false }
+      - { type: dm_crypt, id: crypt-srv-b, volume: part-srv-b, dm_name: srv_b, key: "{{ usb_luks_passphrase }}", preserve: false }
+
+      - { type: mount, id: mnt-root, device: fmt-root, path: / }
+      - { type: mount, id: mnt-boot, device: fmt-boot, path: /boot }
+      - { type: mount, id: mnt-esp, device: fmt-esp, path: /boot/efi }
+  late-commands:
+    # btrfs raid1 /srv across both encrypted halves (still open in the installer).
+    - mkfs.btrfs -f -L srv -d raid1 -m raid1 /dev/mapper/srv_a /dev/mapper/srv_b
+    - mkdir -p /target/srv
+    - >-
+      echo 'LABEL=srv /srv btrfs noatime,user_subvol_rm_allowed,nofail,x-systemd.requires=systemd-cryptsetup@srv_a.service,x-systemd.requires=systemd-cryptsetup@srv_b.service 0 0'
+      >> /target/etc/fstab

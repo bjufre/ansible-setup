@@ -1,0 +1,130 @@
+# Unattended boot for the encrypted devbox (layout: devbox/user-data.j2).
+#   root:         TPM2 (PCR 7 = Secure Boot state) via systemd-cryptenroll + dracut
+#   srv_a/srv_b:  keyfiles on the encrypted root, /etc/cryptsetup-keys.d/<name>.key
+#                 (systemd-cryptsetup picks these up when crypttab says "none")
+#   recovery:     systemd recovery key on root → 1Password (devbox_disk_item)
+# The install passphrase stays valid on every volume (1Password).
+- name: Encrypted volumes from crypttab
+  ansible.builtin.command: awk '!/^#/ && NF {print $1, $2}' /etc/crypttab
+  register: crypttab
+  changed_when: false
+  check_mode: false
+
+# crypttab says UUID=…; systemd-cryptenroll needs a device path.
+- name: Map names to devices
+  ansible.builtin.set_fact:
+    luks_devices: >-
+      {{ dict(crypttab.stdout_lines | map('split', ' ') | map('first') |
+              zip(crypttab.stdout_lines | map('split', ' ') | map('last')
+                  | map('regex_replace', '^UUID=', '/dev/disk/by-uuid/'))) }}
+
+- name: Expected volumes present
+  ansible.builtin.assert:
+    that: ["'root' in luks_devices", "'srv_a' in luks_devices", "'srv_b' in luks_devices"]
+    fail_msg: "crypttab must have root, srv_a, srv_b (devbox/user-data.j2 layout): {{ luks_devices }}"
+
+- name: Secure Boot state
+  ansible.builtin.command: mokutil --sb-state
+  register: sb_state
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+# PCR 7 only means something with Secure Boot on: off, any boot medium
+# unseals the key. Enable it in the BIOS *before* this runs (enrolling first and
+# enabling later changes PCR 7: the next boot asks for the passphrase).
+- name: Require Secure Boot
+  ansible.builtin.assert:
+    that: "'SecureBoot enabled' in sb_state.stdout or disk_tpm_allow_insecure_boot | default(false)"
+    fail_msg: >-
+      Secure Boot is off, so the TPM would unlock the disk for any boot medium.
+      Enable it in the BIOS, boot, re-run. (Tests: -e disk_tpm_allow_insecure_boot=true)
+
+- name: Disk unlock
+  become: true
+  vars:
+    passphrase: "{{ lookup('ansible.builtin.pipe', 'op read \"op://' ~ op_vault ~ '/' ~ devbox_disk_item ~ '/password\"') if not disk_tpm_test_passphrase | default('') else disk_tpm_test_passphrase }}"
+    root_dev: "{{ luks_devices['root'] }}"
+  block:
+    - name: Keyfile dir
+      ansible.builtin.file:
+        path: /etc/cryptsetup-keys.d
+        state: directory
+        mode: "0700"
+
+    - name: Keyfiles for srv_a / srv_b
+      ansible.builtin.shell:
+        executable: /bin/bash
+        cmd: |
+          set -euo pipefail
+          key=/etc/cryptsetup-keys.d/{{ item }}.key
+          dev={{ luks_devices[item] }}
+          if [[ -s $key ]] && cryptsetup open --test-passphrase --key-file "$key" "$dev"; then exit 0; fi
+          umask 077
+          head -c 64 /dev/urandom >"$key"
+          chmod 0400 "$key"
+          printf '%s' "$PASSPHRASE" | cryptsetup luksAddKey --key-file=- "$dev" "$key"
+          echo CHANGED
+      environment:
+        PASSPHRASE: "{{ passphrase }}"
+      loop: [srv_a, srv_b]
+      register: keyfiles
+      changed_when: "'CHANGED' in keyfiles.stdout"
+      no_log: true
+
+    - name: TPM2 tooling in the initramfs
+      ansible.builtin.copy:
+        dest: /etc/dracut.conf.d/90-tpm2.conf
+        content: |
+          # roles/disk_tpm: unlock root from the TPM at boot
+          add_dracutmodules+=" tpm2-tss crypt "
+        mode: "0644"
+      register: dracut_conf
+
+    - name: Root slots
+      ansible.builtin.command: systemd-cryptenroll {{ root_dev }}
+      register: root_slots
+      changed_when: false
+      check_mode: false
+
+    - name: Enroll TPM2 for root
+      when: "'tpm2' not in root_slots.stdout"
+      ansible.builtin.command: >-
+        systemd-cryptenroll --tpm2-device=auto --tpm2-pcrs=7 {{ root_dev }}
+      environment:
+        PASSWORD: "{{ passphrase }}"
+      register: tpm_enroll
+      changed_when: true
+      no_log: true
+
+    - name: Recovery key for root
+      when: "'recovery' not in root_slots.stdout"
+      ansible.builtin.command: systemd-cryptenroll --recovery-key {{ root_dev }}
+      environment:
+        PASSWORD: "{{ passphrase }}"
+      register: recovery
+      changed_when: true
+      no_log: true
+
+    - name: Recovery key → 1Password
+      when: recovery is changed and not disk_tpm_test_passphrase | default('')
+      delegate_to: localhost
+      become: false
+      # </dev/null: with piped stdin, op reads a JSON template instead of the args.
+      ansible.builtin.shell: >-
+        op item edit "{{ devbox_disk_item }}" --vault "{{ op_vault }}"
+        "recovery key[password]={{ recovery.stdout | trim }}" >/dev/null </dev/null
+      changed_when: true
+      no_log: true
+
+    - name: crypttab root uses the TPM
+      ansible.builtin.replace:
+        path: /etc/crypttab
+        regexp: '^(root\s+\S+\s+\S+\s+)(?!.*tpm2-device)(\S+)\s*$'
+        replace: '\1\2,tpm2-device=auto'
+      register: crypttab_root
+
+    - name: Rebuild initramfs
+      when: dracut_conf is changed or crypttab_root is changed or tpm_enroll is changed
+      ansible.builtin.command: dracut -f --regenerate-all
+      changed_when: true

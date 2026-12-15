@@ -49,6 +49,37 @@ setup pi-sessions personal --dry-run         # list what an area would copy
 
 Areas are `include`/`exclude` regexes on each session's working directory, in `config.yml` under `pi_session_areas`. Paths are rewritten whenever the target's home folder differs (e.g. `/Users/bj` → `/Users/<other>` or `/home/bj`). The target needs Remote Login on (macOS: System Settings → General → Sharing); the `ssh` role already authorizes your 1Password key there. Scratch sessions outside `$HOME` (`/tmp`, review sandboxes) are skipped, and existing files on the target are never overwritten. On a Linux target, folder names and session headers (`cwd`, `parentSession`) are rewritten, so `pi -r` lists the sessions under the same projects there.
 
+## Devbox install (encrypted)
+
+```sh
+setup devbox-usb           # writes user-data + meta-data to ~/Downloads/devbox-usb
+```
+
+1. **BIOS:** turn **Secure Boot on** (the TPM unlock depends on it, and `disk_tpm` refuses without it); set restore-on-AC-loss to Power On.
+2. Flash the Ubuntu Server 26.04 amd64 ISO to one USB stick. Make a second stick named `CIDATA` and copy in the two files:
+   ```sh
+   diskutil list                                          # find the stick: /dev/diskN
+   diskutil eraseDisk FAT32 CIDATA MBRFormat /dev/diskN
+   cp ~/Downloads/devbox-usb/{user-data,meta-data} /Volumes/CIDATA/
+   ```
+3. Boot from the ISO stick with both sticks plugged in. Answer **yes** to "Continue with autoinstall?". **Both NVMe disks are wiped.**
+4. On first boot, type the disk passphrase once (1Password: `devbox disk`). It unlocks all three volumes.
+5. In the Tailscale admin console, remove the old `devbox` node first, so the new one keeps the name. Then run `setup devbox-host bj@<lan-ip> -K` (sudo password: 1Password `devbox login`). `disk_tpm` enrolls the TPM, and from then on reboots need no passphrase.
+6. Wipe the CIDATA stick: it contains the disk passphrase.
+
+Layout:
+- `nvme0n1`: EFI, `/boot`, LUKS2 root (80 GB), LUKS2 `srv_a`;
+- `nvme1n1`: LUKS2 `srv_b`;
+- `/srv` is a btrfs mirror (raid1) over `srv_a` and `srv_b`, and holds the Incus pool;
+- no swap partition.
+
+Unlock:
+- `root`: TPM2, bound to PCR 7 (the Secure Boot state);
+- `srv_a`/`srv_b`: key files on the encrypted root;
+- recovery key: in 1Password, next to the passphrase.
+
+If you change Secure Boot settings later, PCR 7 changes: the next boot asks for the passphrase. Re-run `setup devbox-host bj@devbox -K --tags disk` after wiping the TPM slot (`systemd-cryptenroll --wipe-slot=tpm2 <dev>`).
+
 ## Devbox (MS-A2, Ubuntu Server + Incus)
 
 Run both from the Mac. Your 1Password SSH agent is forwarded to the devbox, so git and commit signing there use the Mac's key; no private key is copied to it.

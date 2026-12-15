@@ -46,6 +46,10 @@ obsidian_vault:
 # tagged tag:devbox (credential field). Used for the host and every container.
 tailscale_authkey_item: Tailscale devbox auth key
 
+# devbox-usb.yml + roles/disk_tpm: 1Password Password items, created on first use.
+devbox_disk_item: devbox disk          # LUKS passphrase (+ "recovery key" field)
+devbox_login_item: devbox login        # console/sudo password for bj
+
 # devbox-host.yml (the MS-A2 itself)
 devbox_host:
   tailscale_hostname: devbox
@@ -57,6 +61,7 @@ devbox_containers:
   - name: cdog
     image: images:ubuntu/24.04
     memory: 48GiB                   # orbs need ~6-8 GB each; leave room for the host
+    home: /Users/bj                 # same paths as the Mac (sessions, worktrees, Claude transcripts)
 
 # devbox.yml (inside a container; tailscale node name = container hostname)
 # SSH target of the Incus host: devbox.yml snapshots the container there
