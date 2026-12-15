@@ -21,6 +21,9 @@ say() { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
 
 # Harmless noise from ansible's ssh-agent module importing DSA support.
 export PYTHONWARNINGS="ignore:DSA is deprecated"
+# Every op call in the playbooks reads the personal vault; with a second
+# (work) account signed in or not, op would otherwise pick one on its own.
+export OP_ACCOUNT="${OP_ACCOUNT:-my.1password.com}"
 
 # Update this repo before anything else (every subcommand), then restart so
 # the rest runs the new code. Skipped when there are local edits.

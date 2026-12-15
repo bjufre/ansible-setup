@@ -26,17 +26,25 @@
   tasks:
     - name: Secrets (1Password; created on first use)
       when: not usb_test
+      register: usb_secrets
+      changed_when: "'CREATED' in usb_secrets.stdout"
       ansible.builtin.shell:
         executable: /bin/bash
         cmd: |
           set -euo pipefail
+          # </dev/null everywhere: with piped stdin (ansible), op reads a JSON template.
+          # Create only when the vault has exactly zero items with that title; any
+          # op error (locked, signed out) fails here instead of creating a duplicate.
+          titles="$(op item list --vault "{{ op_vault }}" --format json </dev/null | jq -r '.[].title')"
           for item in "{{ devbox_disk_item }}" "{{ devbox_login_item }}"; do
-            # </dev/null: with piped stdin (ansible), `op item create` expects a JSON template.
-            op item get "$item" --vault "{{ op_vault }}" >/dev/null 2>&1 </dev/null ||
+            n="$(grep -cxF -- "$item" <<<"$titles" || true)"
+            if [[ $n -gt 1 ]]; then echo "$n items named '$item' in {{ op_vault }}: keep one" >&2; exit 1; fi
+            if [[ $n -eq 0 ]]; then
               op item create --category Password --vault "{{ op_vault }}" --title "$item" \
                 --generate-password=32,letters,digits >/dev/null </dev/null
+              echo "CREATED $item"
+            fi
           done
-      changed_when: false
 
     - name: Secret values
       ansible.builtin.set_fact:
