@@ -1,0 +1,88 @@
+# Coursedog extras for cdog (profiles/cdog.yml: coursedog_stack: true).
+#   Playwright system libraries, gh-stack, the 1Password CLI with a separate
+#   service account (its token reaches `op` only, through ~/.local/bin/op).
+- name: Node for Playwright's installer
+  ansible.builtin.command: "{{ home }}/.local/bin/mise where node"
+  register: cs_node
+  changed_when: false
+  check_mode: false
+
+- name: Playwright system libraries (chromium)
+  become: true
+  ansible.builtin.shell:
+    cmd: npx -y playwright@latest install-deps chromium && touch /var/lib/coursedog-playwright-deps
+    creates: /var/lib/coursedog-playwright-deps
+  environment:
+    PATH: "{{ cs_node.stdout | trim }}/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+    npm_config_cache: /root/.npm
+
+# gh talks to the API with the coursedog token (roles/github_tokens); the
+# extension itself is a public repo.
+- name: gh extensions
+  when: coursedog_gh_stack | default(true)   # false only for tests without real tokens
+  ansible.builtin.command: gh extension list
+  register: cs_gh_ext
+  changed_when: false
+  check_mode: false
+
+- name: gh-stack
+  when:
+    - coursedog_gh_stack | default(true)
+    - "'gh-stack' not in cs_gh_ext.stdout"
+  ansible.builtin.command: gh extension install github/gh-stack
+  changed_when: true
+
+- name: 1Password CLI
+  become: true
+  vars:
+    op_arch: "{{ 'arm64' if ansible_facts.architecture == 'aarch64' else 'amd64' }}"
+  block:
+    - name: 1Password signing key
+      ansible.builtin.get_url:
+        url: https://downloads.1password.com/linux/keys/1password.asc
+        dest: /etc/apt/keyrings/1password.asc
+        mode: "0644"
+
+    - name: 1Password apt repo
+      ansible.builtin.copy:
+        dest: /etc/apt/sources.list.d/1password.sources
+        mode: "0644"
+        content: |
+          Types: deb
+          URIs: https://downloads.1password.com/linux/debian/{{ op_arch }}
+          Suites: stable
+          Components: main
+          Architectures: {{ op_arch }}
+          Signed-By: /etc/apt/keyrings/1password.asc
+
+    - name: op
+      ansible.builtin.apt:
+        name: 1password-cli
+        update_cache: true
+
+- name: Service account token dir
+  ansible.builtin.file:
+    path: "{{ home }}/.local/state/op"
+    state: directory
+    mode: "0700"
+
+- name: Service account token
+  ansible.builtin.copy:
+    dest: "{{ home }}/.local/state/op/service-account-token"
+    content: >-
+      {{ op_service_account_token | default(lookup('ansible.builtin.pipe',
+         'op read "op://' ~ op_vault ~ '/' ~ op_service_account_item ~ '/credential" </dev/null')) }}
+    mode: "0600"
+  no_log: true
+
+# ~/.local/bin comes before /usr/bin on PATH (zshrc), so `op` is this wrapper:
+# the token is set for op alone, never exported into shells or agents.
+- name: op wrapper
+  ansible.builtin.copy:
+    dest: "{{ home }}/.local/bin/op"
+    mode: "0755"
+    content: |
+      #!/bin/sh
+      # Managed by ansible-setup (roles/coursedog_stack).
+      OP_SERVICE_ACCOUNT_TOKEN="$(cat "$HOME/.local/state/op/service-account-token")" \
+        exec /usr/bin/op "$@"

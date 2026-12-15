@@ -48,3 +48,30 @@
       ansible.builtin.command: >-
         defaults import com.superlogical.rex "{{ config_dir }}/rex/app/prefs.plist"
       changed_when: true
+
+# Remote Rex servers (config.yml rex_hosts), added to this Mac's Rex home.
+# Skipped while the rex CLI isn't installed yet (the app is installed by hand).
+- name: rex CLI
+  ansible.builtin.command: which rex
+  register: rex_cli
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Rex hosts
+  when: rex_cli.rc == 0 and rex_hosts | default([]) | length > 0
+  ansible.builtin.shell:
+    executable: /bin/bash
+    cmd: |
+      set -euo pipefail
+      if rex hosts list 2>/dev/null | awk '{print tolower($1)}' | grep -qx "$(tr '[:upper:]' '[:lower:]' <<<"$LABEL")"; then exit 0; fi
+      rex hosts add "$LABEL" "$ENDPOINT"
+      echo CHANGED
+  environment:
+    LABEL: "{{ item.label }}"
+    ENDPOINT: "{{ item.endpoint }}"
+  loop: "{{ rex_hosts }}"
+  loop_control:
+    label: "{{ item.label }}"
+  register: rex_hosts_add
+  changed_when: "'CHANGED' in rex_hosts_add.stdout"

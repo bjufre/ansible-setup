@@ -1,0 +1,25 @@
+# Rex server on a Linux dev machine, installed with Rex's own installer from
+# the Mac: rex in ~/.local/bin (no sudo), a systemd user socket + lingering,
+# and the machine added to your Rex hosts (label = the host name given to setup).
+# Needs the rex CLI on the Mac and SSH from the Mac to the machine.
+- name: Rex host reachable?
+  delegate_to: localhost
+  ansible.builtin.command: rex -S {{ rex_host_label }} whoami
+  register: rex_whoami
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: rex server install
+  when: rex_whoami.rc != 0
+  delegate_to: localhost
+  # Not ansible_host/ansible_user: under delegate_to they describe localhost.
+  ansible.builtin.command: >-
+    rex server install --yes ssh://{{ ansible_facts.user_id }}@{{ inventory_hostname }}
+  changed_when: true
+
+- name: Rex host answers
+  delegate_to: localhost
+  ansible.builtin.command: rex -S {{ rex_host_label }} whoami
+  changed_when: false
+  check_mode: false

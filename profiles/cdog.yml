@@ -1,0 +1,27 @@
+# cdog: the Coursedog container on the devbox. `setup vm cdog bj@cdog -K`
+# Plan: ~/.config/.pi/docs/plans/coursedog-rex-cutover-plan.md (section B).
+# Panes started by the Rex server have no SSH agent, so nothing relies on one:
+# a signing-only machine key, per-owner GitHub tokens, op via a service account.
+devbox_forward_agent: false
+devbox_prompt_label: bj.cdog
+
+# Signing only: git transport goes over HTTPS with the tokens (github_tokens).
+devbox_machine_key: true
+machine_key_title: cdog
+machine_key_kinds: [signing]
+
+devbox_github_tokens: true
+eagle_gh_token_from_mac: false
+
+devbox_docker: true
+devbox_rex_server: true
+coursedog_stack: true
+
+# Same pi as the laptop while sessions move between them (no skew on resume).
+pi_version: 1.9.1
+
+# ~/.config follows the cutover branch on cdog only (dotsync then pulls it).
+# Until the branch exists on GitHub, the clone stays on main and says so.
+dotfiles:
+  - { repo: "git@github.com:bjufre/.dotfiles.git", dest: "{{ config_dir }}", branch: rex-cutover }
+  - { repo: "git@github.com:bjufre/nvim-config.git", dest: "{{ config_dir }}/nvim" }

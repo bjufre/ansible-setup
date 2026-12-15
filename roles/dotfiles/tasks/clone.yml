@@ -25,3 +25,36 @@
     REPO: "{{ clone.repo }}"
     # First contact with github.com on a fresh machine has no known_hosts.
     GIT_SSH_COMMAND: ssh -o StrictHostKeyChecking=accept-new
+
+# Optional per-entry `branch` (e.g. cdog follows rex-cutover). Switches only a
+# clean tree; dotsync then keeps pulling that branch. A branch that isn't on
+# origin yet is reported, not fatal: the next run switches once it exists.
+- name: "{{ clone.dest }}: branch {{ clone.branch | default('') }}"
+  when: clone.branch | default('') | length > 0
+  ansible.builtin.shell:
+    executable: /bin/bash
+    cmd: |
+      set -euo pipefail
+      cur="$(git -C "$DEST" symbolic-ref --short HEAD 2>/dev/null || echo DETACHED)"
+      [[ "$cur" == "$BRANCH" ]] && exit 0
+      git -C "$DEST" fetch -q origin
+      if ! git -C "$DEST" rev-parse -q --verify "refs/remotes/origin/$BRANCH" >/dev/null; then
+        echo "MISSING: origin has no $BRANCH yet; staying on $cur"; exit 0
+      fi
+      if [[ -n "$(git -C "$DEST" status --porcelain --untracked-files=no)" ]]; then
+        echo "$DEST has local changes; not switching to $BRANCH" >&2; exit 1
+      fi
+      git -C "$DEST" switch -q "$BRANCH" 2>/dev/null ||
+        git -C "$DEST" switch -q -c "$BRANCH" --track "origin/$BRANCH"
+      [[ "$(git -C "$DEST" symbolic-ref --short HEAD)" == "$BRANCH" ]]
+      echo CHANGED
+  environment:
+    DEST: "{{ clone.dest }}"
+    BRANCH: "{{ clone.branch | default('') }}"
+  register: clone_branch
+  changed_when: "'CHANGED' in clone_branch.stdout"
+
+- name: "{{ clone.dest }}: branch not on origin yet"
+  when: "'MISSING' in (clone_branch.stdout | default(''))"
+  ansible.builtin.debug:
+    msg: "{{ clone_branch.stdout }}"

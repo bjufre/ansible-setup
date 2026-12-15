@@ -42,3 +42,20 @@
       loop: "{{ bun_globals }}"
       loop_control:
         label: "{{ item.package }}"
+
+    # pi_version (profiles): keep pi identical to the machine sessions come
+    # from, so a resumed session never meets a different pi.
+    - name: pi version
+      when: pi_version is defined
+      ansible.builtin.command: "{{ home }}/.bun/bin/pi --version"
+      register: pi_current
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Pin pi to {{ pi_version | default('-') }}
+      when:
+        - pi_version is defined
+        - pi_current.stdout | default('') | trim != pi_version | string
+      ansible.builtin.command: bun add -g @earendil-works/pi-coding-agent@{{ pi_version }}
+      changed_when: true

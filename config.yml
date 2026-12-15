@@ -46,6 +46,22 @@ obsidian_vault:
 # tagged tag:devbox (credential field). Used for the host and every container.
 tailscale_authkey_item: Tailscale devbox auth key
 
+# Remote Rex servers every Mac adds as hosts (roles/rex_app). cdog's server is
+# installed by roles/rex_server (`setup vm cdog`).
+rex_hosts:
+  - { label: cdog, endpoint: "ssh://bj@cdog" }
+
+# roles/github_tokens (machines without your SSH key, e.g. cdog): 1Password API
+# Credential items in op_vault, value in the `credential` field.
+github_login: bjufre
+github_token_dir: "{{ home }}/.local/state/github"
+github_token_items:
+  coursedog: cdog-coursedog          # fine-grained, coursedog org, RW on the work repos
+  personal: cdog-personal            # fine-grained, bjufre, Contents read
+  npm: cdog-npm                      # classic, read:packages (GitHub Packages)
+# roles/coursedog_stack: 1Password service account token (API Credential).
+op_service_account_item: cdog-op-service-account
+
 # devbox-usb.yml + roles/disk_tpm: 1Password Password items, created on first use.
 devbox_disk_item: devbox disk          # LUKS passphrase (+ "recovery key" field)
 devbox_login_item: devbox login        # console/sudo password for bj

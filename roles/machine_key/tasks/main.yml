@@ -23,17 +23,20 @@
     cmd: |
       set -euo pipefail
       scopes="$(gh auth status --hostname github.com 2>&1 | grep -i 'token scopes' || true)"
-      for s in admin:public_key admin:ssh_signing_key; do
+      need=()
+      [[ " $KINDS " == *" authentication "* ]] && need+=(admin:public_key)
+      [[ " $KINDS " == *" signing "* ]] && need+=(admin:ssh_signing_key)
+      for s in "${need[@]}"; do
         if [[ "$scopes" != *"'$s'"* ]]; then
           echo "gh on this Mac lacks the $s scope. Run:" >&2
-          echo "  gh auth refresh -h github.com -s admin:public_key,admin:ssh_signing_key" >&2
+          echo "  gh auth refresh -h github.com -s $(IFS=,; echo "${need[*]}")" >&2
           exit 1
         fi
       done
       body="$(awk '{print $2}' <<<"$PUBKEY")"
       tmp="$(mktemp)"; trap 'rm -f "$tmp"' EXIT
       printf '%s\n' "$PUBKEY" >"$tmp"
-      for kind in authentication signing; do
+      for kind in $KINDS; do
         endpoint=user/keys; [[ $kind == signing ]] && endpoint=user/ssh_signing_keys
         if ! gh api "$endpoint" --paginate --jq '.[].key' | awk '{print $2}' | grep -qxF "$body"; then
           gh ssh-key add "$tmp" --title "$TITLE" --type "$kind" >/dev/null
@@ -43,8 +46,44 @@
   environment:
     PUBKEY: "{{ machine_pubkey }}"
     TITLE: "{{ machine_key_title }}"
+    # authentication (git over SSH) and/or signing; cdog uses signing only.
+    KINDS: "{{ machine_key_kinds | default(['authentication', 'signing']) | join(' ') }}"
   register: machine_key_gh
   changed_when: "'ADDED' in machine_key_gh.stdout"
+
+# Non-interactive panes (Rex) can't answer a host-key prompt: trust GitHub's
+# published keys up front (fetched from api.github.com/meta, not by scanning).
+- name: GitHub host keys
+  ansible.builtin.shell:
+    executable: /bin/bash
+    cmd: |
+      set -euo pipefail
+      kh={{ home }}/.ssh/known_hosts
+      touch "$kh"; chmod 600 "$kh"
+      added=0
+      while read -r key; do
+        grep -qF "github.com $key" "$kh" || { echo "github.com $key" >>"$kh"; added=1; }
+      done < <(curl -fsSL https://api.github.com/meta | python3 -c 'import json,sys; print("\n".join(json.load(sys.stdin)["ssh_keys"]))')
+      [[ $added == 1 ]] && echo CHANGED || true
+  register: gh_known_hosts
+  changed_when: "'CHANGED' in gh_known_hosts.stdout"
+
+# `git log --show-signature` verifies both this machine's commits and the
+# laptop's (1Password key). Principal `*` = any email; kept out of ~/.config
+# (the dotfiles clone lands there later) and out of this public repo.
+- name: Local allowed signers dir
+  ansible.builtin.file:
+    path: "{{ home }}/.local/state/git"
+    state: directory
+    mode: "0755"
+
+- name: Local allowed signers
+  ansible.builtin.copy:
+    dest: "{{ home }}/.local/state/git/allowed_signers"
+    mode: "0644"
+    content: |
+      * {{ machine_pubkey_raw.content | b64decode | trim }}
+      * {{ lookup('ansible.builtin.pipe', 'op read "op://' ~ op_vault ~ '/' ~ ssh_keys[0].item ~ '/public key" </dev/null') if machine_key_register | default(true) else '' }}
 
 # devbox_base wrote ~/.gitconfig.local for agent signing; sign with this key.
 - name: Sign commits with this key
@@ -56,3 +95,4 @@
       	signingkey = {{ home }}/.ssh/id_ed25519.pub
       [gpg "ssh"]
       	program = ssh-keygen
+      	allowedSignersFile = {{ home }}/.local/state/git/allowed_signers

@@ -8,6 +8,7 @@
 # Never run `gh auth setup-git` here: it adds gh's helper, which would send the
 # coursedog token for bjufre/* too.
 - name: Read tokens (1Password on the Mac)
+  when: github_token_values is not defined   # tests pass dummy values
   ansible.builtin.set_fact:
     github_token_values:
       coursedog: "{{ lookup('ansible.builtin.pipe', 'op read \"op://' ~ op_vault ~ '/' ~ github_token_items.coursedog ~ '/credential\" </dev/null') }}"
@@ -74,13 +75,17 @@
 
 # gh uses the coursedog token (gh pr/checks/stack on the work repos). Written as
 # gh's own hosts.yml; ~/.config/gh is gitignored in the dotfiles.
+# mise reads gh's token too (GitHub API for releases/attestations), so a dummy
+# token here breaks mise in tests: github_tokens_gh_config: false there.
 - name: gh config dir
+  when: github_tokens_gh_config | default(true)
   ansible.builtin.file:
     path: "{{ config_dir }}/gh"
     state: directory
     mode: "0700"
 
 - name: gh hosts.yml
+  when: github_tokens_gh_config | default(true)
   ansible.builtin.copy:
     dest: "{{ config_dir }}/gh/hosts.yml"
     mode: "0600"

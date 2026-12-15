@@ -13,6 +13,9 @@
     devbox_forward_agent: true
     devbox_docker: true
     devbox_tailscale: true
+    devbox_github_tokens: false      # true: per-owner GitHub tokens, no SSH auth key
+    devbox_rex_server: false
+    coursedog_stack: false
     devbox_machine_key: false        # true: own SSH key, registered on GitHub
     ansible_ssh_extra_args: "{{ '-o ForwardAgent=yes' if devbox_forward_agent else '-o ForwardAgent=no' }}"
     home: "{{ ansible_facts.env.HOME }}"
@@ -29,12 +32,15 @@
   roles:
     - { role: devbox_base, tags: [base] }
     - { role: machine_key, tags: [key], when: devbox_machine_key }
+    - { role: github_tokens, tags: [github], when: devbox_github_tokens }   # before any clone
     - { role: dotfiles, tags: [dotfiles] }
     - { role: devbox_tools, tags: [tools] }
     - { role: runtimes, tags: [runtimes] }
     - { role: projects, tags: [projects] }
     - { role: eagle, tags: [eagle] }
     - { role: pi, tags: [pi] }
+    - { role: coursedog_stack, tags: [coursedog], when: coursedog_stack }
     - { role: docker, tags: [docker], when: devbox_docker }
     - { role: tailscale, tags: [tailscale], when: devbox_tailscale }
+    - { role: rex_server, tags: [rex], when: devbox_rex_server }
     - { role: dotsync, tags: [dotsync] }   # last: captures PATH

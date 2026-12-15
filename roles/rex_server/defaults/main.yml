@@ -1,0 +1,3 @@
+# `rex server install ssh://USER@HOST` labels the host with HOST, i.e. the name
+# given to setup (`setup vm cdog bj@cdog` → cdog).
+rex_host_label: "{{ inventory_hostname }}"
