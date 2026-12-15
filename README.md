@@ -54,7 +54,7 @@ Areas are `include`/`exclude` regexes on each session's working directory, in `c
 Run both from the Mac. Your 1Password SSH agent is forwarded to the devbox, so git and commit signing there use the Mac's key; no private key is copied to it.
 
 ```sh
-setup devbox-host bj@ms-a2    # Incus host + reliability + creates and bootstraps the `cdog` container
+setup devbox-host bj@devbox    # Incus host + reliability + creates and bootstraps the `cdog` container
 setup devbox bj@cdog          # inside the container: dotfiles, CLI tools, runtimes, eagle, docker, dotsync
 ```
 

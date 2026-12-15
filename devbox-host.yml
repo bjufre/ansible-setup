@@ -1,6 +1,6 @@
 # MS-A2 host: Ubuntu Server + Incus. Dev work happens in Incus containers
 # (one per client, today only `cdog`), provisioned afterwards with devbox.yml:
-#   setup devbox-host bj@ms-a2 [-K]
+#   setup devbox-host bj@devbox [-K]
 #   setup devbox bj@cdog
 # Plan: ~/.config/.pi/.scratch/remote-devbox/PLAN.md (section 1.4).
 - name: Devbox host (MS-A2)

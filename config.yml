@@ -48,7 +48,7 @@ tailscale_authkey_item: Tailscale devbox auth key
 
 # devbox-host.yml (the MS-A2 itself)
 devbox_host:
-  tailscale_hostname: ms-a2
+  tailscale_hostname: devbox
   incus_pool_driver: btrfs
   incus_pool_source: /srv/incus     # on the btrfs raid1 /srv from autoinstall
 
@@ -61,7 +61,7 @@ devbox_containers:
 # devbox.yml (inside a container; tailscale node name = container hostname)
 # SSH target of the Incus host: devbox.yml snapshots the container there
 # first. Empty = not an Incus container (no snapshot).
-devbox_incus_host: ms-a2
+devbox_incus_host: devbox
 devbox_snapshots_keep: 5
 docker_address_pool: 10.200.0.0/16  # keep off the client VPN ranges
 

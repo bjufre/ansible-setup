@@ -78,8 +78,10 @@
         dest: /usr/local/bin/devbox-sync
         mode: "0755"
 
+    # dir pools need the folder; btrfs pools must NOT have it: Incus creates the
+    # source as a btrfs subvolume itself and fails if the path already exists.
     - name: Pool directory
-      when: devbox_host.incus_pool_driver in ['btrfs', 'dir']
+      when: devbox_host.incus_pool_driver == 'dir'
       ansible.builtin.file:
         path: "{{ devbox_host.incus_pool_source }}"
         state: directory
