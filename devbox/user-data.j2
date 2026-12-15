@@ -15,6 +15,11 @@ autoinstall:
   locale: en_US.UTF-8
   keyboard:
     layout: us
+  # Install from the ISO alone when the network is down or flaky (it dropped
+  # mid-install once). Security updates come later (unattended-upgrades).
+  apt:
+    geoip: false
+    fallback: offline-install
   timezone: {{ usb_timezone }}
   identity:
     hostname: {{ usb_hostname }}
