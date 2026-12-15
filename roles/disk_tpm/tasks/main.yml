@@ -46,6 +46,22 @@
     passphrase: "{{ lookup('ansible.builtin.pipe', 'op read \"op://' ~ op_vault ~ '/' ~ devbox_disk_item ~ '/password\"') if not disk_tpm_test_passphrase | default('') else disk_tpm_test_passphrase }}"
     root_dev: "{{ luks_devices['root'] }}"
   block:
+    # The base image ships most of libtss2 but not libtss2-rc, which
+    # systemd-cryptenroll needs ("TPM2 support is not installed"). The install
+    # itself stays offline-capable, so it's added here, over the network.
+    - name: TPM2 libraries
+      ansible.builtin.apt:
+        name: [libtss2-rc0t64, tpm2-tools]
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: TPM2 usable by systemd
+      ansible.builtin.command: systemd-analyze has-tpm2
+      register: has_tpm2
+      changed_when: false
+      failed_when: has_tpm2.stdout_lines[0] | default('') != 'yes'
+      check_mode: false
+
     - name: Keyfile dir
       ansible.builtin.file:
         path: /etc/cryptsetup-keys.d
