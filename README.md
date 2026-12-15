@@ -52,17 +52,20 @@ Areas are `include`/`exclude` regexes on each session's working directory, in `c
 ## Devbox install (encrypted)
 
 ```sh
-setup devbox-usb           # writes user-data + meta-data to ~/Downloads/devbox-usb
+setup devbox-usb           # ~/.local/state/devbox-usb/devbox-install.iso (installer + config)
 ```
 
+The ISO and `user-data` contain the disk passphrase. They live outside `~/Downloads`, which is privacy-protected and also blocks root `dd`. Delete them, and wipe the stick, after installing.
+
 1. **BIOS:** turn **Secure Boot on** (the TPM unlock depends on it, and `disk_tpm` refuses without it); set restore-on-AC-loss to Power On.
-2. Flash the Ubuntu Server 26.04 amd64 ISO to one USB stick. Make a second stick named `CIDATA` and copy in the two files:
+2. **Flash one stick.** It erases the stick. Run it from your own terminal: background processes can't write to removable disks.
    ```sh
-   diskutil list                                          # find the stick: /dev/diskN
-   diskutil eraseDisk FAT32 CIDATA MBRFormat /dev/diskN
-   cp ~/Downloads/devbox-usb/{user-data,meta-data} /Volumes/CIDATA/
+   diskutil list external physical                        # find the stick: /dev/diskN
+   diskutil unmountDisk /dev/diskN
+   sudo dd if=$HOME/.local/state/devbox-usb/devbox-install.iso of=/dev/rdiskN bs=4m
+   diskutil eject /dev/diskN
    ```
-3. Boot from the ISO stick with both sticks plugged in. Answer **yes** to "Continue with autoinstall?". **Both NVMe disks are wiped.**
+3. Boot from the stick and choose "Try or Install Ubuntu Server". Answer **yes** to "Continue with autoinstall?". **Both NVMe disks are wiped.**
 4. On first boot, type the disk passphrase once (1Password: `devbox disk`). It unlocks all three volumes.
 5. In the Tailscale admin console, remove the old `devbox` node first, so the new one keeps the name. Then run `setup devbox-host bj@<lan-ip> -K` (sudo password: 1Password `devbox login`). `disk_tpm` enrolls the TPM, and from then on reboots need no passphrase.
 6. Wipe the CIDATA stick: it contains the disk passphrase.

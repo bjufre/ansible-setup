@@ -12,7 +12,8 @@
     - config.yml
   vars:
     usb_test: false
-    usb_out: "{{ lookup('env', 'HOME') }}/Downloads/devbox-usb"
+    # Not ~/Downloads: privacy-protected (root dd can't read it) and this holds secrets.
+    usb_out: "{{ lookup('env', 'HOME') }}/.local/state/devbox-usb"
     usb_hostname: devbox
     usb_username: bj
     usb_timezone: Europe/Madrid
