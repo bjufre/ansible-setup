@@ -17,6 +17,7 @@ brew "zoxide"
 brew "just"
 brew "terminal-notifier"
 brew "dockutil"             # roles/dock
+brew "xorriso"              # setup devbox-usb (installer ISO with config)
 brew "mas"                  # Mac App Store installs below
 
 # ── Git / review ──────────────────────────────────────

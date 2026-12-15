@@ -1,7 +1,10 @@
 # Renders the devbox autoinstall (devbox/user-data.j2) onto a CIDATA volume:
 #   setup devbox-usb            real: secrets from 1Password (created if missing)
 #   setup devbox-usb --test     QEMU test: dummy secrets, /dev/vda+vdb, cidata.iso
-# Ubuntu Server's installer finds the config on any volume labelled CIDATA.
+# Ubuntu Server's installer finds the config on any volume labelled CIDATA, or
+# (single stick) inside the ISO: devbox-install.iso has it under /nocloud and
+# the boot entry points there. The installer still asks "Continue with
+# autoinstall?" before wiping the disks.
 - name: Devbox install USB
   hosts: localhost
   gather_facts: false
@@ -17,6 +20,8 @@
     usb_disk_b: "{{ '/dev/vdb' if usb_test else '/dev/nvme1n1' }}"
     usb_root_size: "{{ '8G' if usb_test else '80G' }}"
     openssl: /opt/homebrew/opt/openssl@3/bin/openssl
+    usb_iso_url: https://releases.ubuntu.com/26.04/ubuntu-26.04.1-live-server-amd64.iso
+    usb_iso_sums: https://releases.ubuntu.com/26.04/SHA256SUMS
   tasks:
     - name: Secrets (1Password; created on first use)
       when: not usb_test
@@ -84,12 +89,76 @@
           -o "{{ usb_out }}/cidata.iso" "{{ usb_out }}" -hide-joliet cidata.iso -hide-iso cidata.iso
       changed_when: true
 
+    # ── Single-stick ISO ─────────────────────────────────────────────────────
+    - name: Ubuntu Server ISO (verified)
+      when: not usb_test
+      ansible.builtin.shell:
+        executable: /bin/bash
+        chdir: "{{ usb_out }}"
+        cmd: |
+          set -euo pipefail
+          iso="$(basename "$URL")"
+          sum="$(curl -fsSL "$SUMS" | awk -v f="*$iso" -v g="$iso" '$2==f || $2==g {print $1}')"
+          [[ -n "$sum" ]] || { echo "no checksum for $iso" >&2; exit 1; }
+          if [[ -f "$iso" ]] && [[ "$(shasum -a 256 "$iso" | cut -d' ' -f1)" == "$sum" ]]; then exit 0; fi
+          curl -fL -C - -o "$iso" "$URL"
+          [[ "$(shasum -a 256 "$iso" | cut -d' ' -f1)" == "$sum" ]] || { echo "checksum mismatch: $iso" >&2; exit 1; }
+          echo CHANGED
+      environment:
+        URL: "{{ usb_iso_url }}"
+        SUMS: "{{ usb_iso_sums }}"
+      register: usb_iso_dl
+      changed_when: "'CHANGED' in usb_iso_dl.stdout"
+
+    # Kernel args `ds=nocloud;s=/cdrom/nocloud/` (";" escaped for grub) make the
+    # installer read the config from the ISO. No `autoinstall` arg, so it still
+    # asks for confirmation before touching the disks.
+    - name: Build devbox-install.iso
+      when: not usb_test
+      ansible.builtin.shell:
+        executable: /bin/bash
+        chdir: "{{ usb_out }}"
+        cmd: |
+          set -euo pipefail
+          iso="$(basename "$URL")"
+          rm -rf build && mkdir -p build/nocloud
+          cp user-data meta-data build/nocloud/
+          xorriso -osirrox on -indev "$iso" -extract /boot/grub/grub.cfg build/grub.cfg 2>/dev/null
+          chmod u+w build/grub.cfg
+          perl -0pi -e 's{(linux\s+/casper/vmlinuz)(?![^\n]*ds=nocloud)}{$1 ds=nocloud\\;s=/cdrom/nocloud/}g' build/grub.cfg
+          grep -q 'ds=nocloud\\;s=/cdrom/nocloud/' build/grub.cfg
+          rm -f devbox-install.iso
+          xorriso -indev "$iso" -outdev devbox-install.iso \
+            -map build/nocloud /nocloud -map build/grub.cfg /boot/grub/grub.cfg \
+            -boot_image any replay 2>/dev/null
+          rm -rf build
+          chmod 600 devbox-install.iso
+      environment:
+        URL: "{{ usb_iso_url }}"
+      changed_when: true
+
+    - name: Check the ISO carries the config
+      when: not usb_test
+      # xorriso won't extract to /dev/stdout: use a temp dir.
+      ansible.builtin.shell: |
+        set -euo pipefail
+        t="$(mktemp -d)"; trap 'rm -rf "$t"' EXIT
+        xorriso -osirrox on -indev devbox-install.iso \
+          -extract /nocloud/user-data "$t/user-data" -extract /boot/grub/grub.cfg "$t/grub.cfg" >/dev/null 2>&1
+        grep -q '^autoinstall:' "$t/user-data"
+        grep -c 'ds=nocloud' "$t/grub.cfg"
+      args:
+        chdir: "{{ usb_out }}"
+        executable: /bin/bash
+      register: usb_iso_check
+      changed_when: false
+
     - name: Next steps
       when: not usb_test
       ansible.builtin.debug:
         msg:
-          - "Config written to {{ usb_out }} (user-data, meta-data)."
-          - "Copy both onto a FAT32 USB volume named CIDATA (second stick), e.g.:"
-          - "  diskutil eraseDisk FAT32 CIDATA MBRFormat /dev/diskN   # check N with `diskutil list`!"
-          - "  cp {{ usb_out }}/user-data {{ usb_out }}/meta-data /Volumes/CIDATA/"
-          - "Boot the Ubuntu Server ISO stick with the CIDATA stick plugged in. Wipe both after."
+          - "{{ usb_out }}/devbox-install.iso: installer + config ({{ usb_iso_check.stdout }} boot entries patched)."
+          - "Flash it (ERASES the stick; check the disk number first):"
+          - "  diskutil list external physical"
+          - "  diskutil unmountDisk /dev/diskN && sudo dd if={{ usb_out }}/devbox-install.iso of=/dev/rdiskN bs=4m && diskutil eject /dev/diskN"
+          - "The stick then holds the disk passphrase: wipe it after installing."
