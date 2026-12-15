@@ -26,11 +26,10 @@ autoinstall:
     allow-pw: false
     authorized-keys:
       - "{{ usb_pubkey }}"
-  packages:
-    - btrfs-progs
-    - cryptsetup
-    - tpm2-tools
-    - python3
+  # No `packages:`. The base image already has btrfs-progs, cryptsetup, dracut,
+  # systemd-cryptsetup, mokutil, python3 and libtss2 (TPM unlock); extra
+  # downloads only add ways for the install to fail (a flaky network killed
+  # tpm2-tools on the first real install).
   storage:
     swap:
       size: 0
