@@ -1,0 +1,116 @@
+# GitHub access for a machine without your SSH key (cdog): fine-grained tokens
+# routed per repo owner. No account-wide credential lives on the machine.
+#   coursedog/*  → github_token_items.coursedog  (fine-grained, RW on the work repos)
+#   bjufre/*     → github_token_items.personal   (fine-grained, read-only)
+#   anything else → no credential (public clones stay anonymous)
+#   npm (GitHub Packages) → github_token_items.npm  (classic, read:packages), via .npmrc
+# Runs before `dotfiles`: the dotfiles clone already needs the routing.
+# Never run `gh auth setup-git` here: it adds gh's helper, which would send the
+# coursedog token for bjufre/* too.
+- name: Read tokens (1Password on the Mac)
+  ansible.builtin.set_fact:
+    github_token_values:
+      coursedog: "{{ lookup('ansible.builtin.pipe', 'op read \"op://' ~ op_vault ~ '/' ~ github_token_items.coursedog ~ '/credential\" </dev/null') }}"
+      personal: "{{ lookup('ansible.builtin.pipe', 'op read \"op://' ~ op_vault ~ '/' ~ github_token_items.personal ~ '/credential\" </dev/null') }}"
+      npm: "{{ lookup('ansible.builtin.pipe', 'op read \"op://' ~ op_vault ~ '/' ~ github_token_items.npm ~ '/credential\" </dev/null') }}"
+  no_log: true
+
+- name: Token dir
+  ansible.builtin.file:
+    path: "{{ github_token_dir }}"
+    state: directory
+    mode: "0700"
+
+- name: Token files
+  ansible.builtin.copy:
+    dest: "{{ github_token_dir }}/{{ item }}"
+    content: "{{ github_token_values[item] }}\n"
+    mode: "0600"
+  loop: [coursedog, personal, npm]
+  no_log: true
+
+- name: System-wide routing (/etc/gitconfig + helper)
+  become: true
+  block:
+    - name: Credential helper
+      ansible.builtin.copy:
+        dest: /usr/local/bin/git-credential-github-route
+        mode: "0755"
+        content: |
+          #!/bin/sh
+          # Managed by ansible-setup (roles/github_tokens). git credential
+          # helper: a token per GitHub owner, nothing for anyone else.
+          [ "$1" = get ] || exit 0
+          host= path=
+          while IFS='=' read -r key value; do
+            [ -z "$key" ] && break
+            case "$key" in host) host=$value ;; path) path=$value ;; esac
+          done
+          [ "$host" = github.com ] || exit 0
+          dir="$HOME/{{ github_token_dir | relpath(home) }}"
+          case "$path" in
+          coursedog/*) file=$dir/coursedog ;;
+          bjufre/*) file=$dir/personal ;;
+          *) exit 0 ;;
+          esac
+          [ -r "$file" ] || exit 0
+          printf 'username=x-access-token\npassword=%s\n' "$(cat "$file")"
+
+    # Empty `helper =` drops any helper configured before this one (e.g. a
+    # distro default); useHttpPath gives the helper the repo path.
+    - name: /etc/gitconfig
+      ansible.builtin.copy:
+        dest: /etc/gitconfig
+        mode: "0644"
+        content: |
+          # Managed by ansible-setup (roles/github_tokens).
+          [credential "https://github.com"]
+          	useHttpPath = true
+          	helper =
+          	helper = /usr/local/bin/git-credential-github-route
+          [url "https://github.com/"]
+          	insteadOf = git@github.com:
+          	insteadOf = ssh://git@github.com/
+
+# gh uses the coursedog token (gh pr/checks/stack on the work repos). Written as
+# gh's own hosts.yml; ~/.config/gh is gitignored in the dotfiles.
+- name: gh config dir
+  ansible.builtin.file:
+    path: "{{ config_dir }}/gh"
+    state: directory
+    mode: "0700"
+
+- name: gh hosts.yml
+  ansible.builtin.copy:
+    dest: "{{ config_dir }}/gh/hosts.yml"
+    mode: "0600"
+    content: |
+      github.com:
+          git_protocol: https
+          users:
+              {{ github_login }}:
+                  oauth_token: {{ github_token_values.coursedog }}
+          oauth_token: {{ github_token_values.coursedog }}
+          user: {{ github_login }}
+  no_log: true
+
+# Gate from the plan: coursedog/* → token 1, bjufre/* → token 2, others → none.
+- name: Routing check
+  ansible.builtin.shell:
+    executable: /bin/bash
+    cmd: |
+      set -euo pipefail
+      # `credential fill` prompts when no helper answers; with prompts off it
+      # fails instead, so "no credential" shows up as an empty password.
+      get() { printf 'protocol=https\nhost=github.com\npath=%s\n\n' "$1" |
+        GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false git credential fill 2>/dev/null |
+        sed -n 's/^password=//p' || true; }
+      t1="$(cat {{ github_token_dir }}/coursedog)"; t2="$(cat {{ github_token_dir }}/personal)"
+      [[ "$(get coursedog/coursedogv3.git)" == "$t1" ]] || { echo "coursedog/* does not get token 1"; exit 1; }
+      [[ "$(get bjufre/.dotfiles.git)" == "$t2" ]] || { echo "bjufre/* does not get token 2"; exit 1; }
+      [[ -z "$(get github/gh-stack.git)" ]] || { echo "other owners get a token"; exit 1; }
+      echo ROUTING_OK
+  register: github_routing
+  changed_when: false
+  no_log: true
+  failed_when: "'ROUTING_OK' not in github_routing.stdout"

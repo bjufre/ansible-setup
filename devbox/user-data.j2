@@ -15,6 +15,23 @@ autoinstall:
   locale: en_US.UTF-8
   keyboard:
     layout: us
+{% if not usb_ipv6 | default(false) %}
+  # IPv4 only: this LAN hands out IPv6 addresses but IPv6 traffic goes nowhere,
+  # so downloads tried IPv6 first and stalled (first real install failed).
+  # Applies to the installer and the installed system; unplugged ports are
+  # optional so boot doesn't wait for them.
+  network:
+    version: 2
+    ethernets:
+      wired:
+        match:
+          name: "en*"
+        dhcp4: true
+        dhcp6: false
+        accept-ra: false
+        link-local: []
+        optional: true
+{% endif %}
   # Install from the ISO alone when the network is down or flaky (it dropped
   # mid-install once). Security updates come later (unattended-upgrades).
   apt:
