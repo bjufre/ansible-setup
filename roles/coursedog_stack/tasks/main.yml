@@ -18,19 +18,23 @@
 
 # gh talks to the API with the coursedog token (roles/github_tokens); the
 # extension itself is a public repo.
-- name: gh extensions
-  when: coursedog_gh_stack | default(true)   # false only for tests without real tokens
-  ansible.builtin.command: gh extension list
-  register: cs_gh_ext
-  changed_when: false
-  check_mode: false
-
+# gh comes from mise on Linux (roles/devbox_tools): its shim dir isn't on the
+# plain PATH ansible commands get.
 - name: gh-stack
-  when:
-    - coursedog_gh_stack | default(true)
-    - "'gh-stack' not in cs_gh_ext.stdout"
-  ansible.builtin.command: gh extension install github/gh-stack
-  changed_when: true
+  when: coursedog_gh_stack | default(true)   # false only for tests without real tokens
+  environment:
+    PATH: "{{ home }}/.local/share/mise/shims:{{ home }}/.local/bin:/usr/local/bin:/usr/bin:/bin"
+  block:
+    - name: gh extensions
+      ansible.builtin.command: gh extension list
+      register: cs_gh_ext
+      changed_when: false
+      check_mode: false
+
+    - name: gh-stack
+      when: "'gh-stack' not in cs_gh_ext.stdout"
+      ansible.builtin.command: gh extension install github/gh-stack
+      changed_when: true
 
 - name: 1Password CLI
   become: true

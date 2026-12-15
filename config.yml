@@ -57,7 +57,7 @@ github_login: bjufre
 github_token_dir: "{{ home }}/.local/state/github"
 github_token_items:
   coursedog: cdog-coursedog          # fine-grained, coursedog org, RW on the work repos
-  personal: cdog-personal            # fine-grained, bjufre, Contents read
+  personal: bj-personal              # fine-grained, bjufre, Contents read (not coursedog-specific)
   npm: cdog-npm                      # classic, read:packages (GitHub Packages)
 # roles/coursedog_stack: 1Password service account token (API Credential).
 op_service_account_item: cdog-op-service-account
