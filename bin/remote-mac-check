@@ -27,7 +27,9 @@ auto="$(defaults read /Library/Preferences/com.apple.SoftwareUpdate Automaticall
 [[ $auto == 0 ]] && ok "macOS updates don't install on their own" || bad "AutomaticallyInstallMacOSUpdates=${auto:-unset}"
 
 if launchctl print system/com.tailscale.tailscaled >/dev/null 2>&1; then
-  st="$(/opt/homebrew/bin/tailscale status --json 2>/dev/null | /opt/homebrew/bin/jq -r .BackendState 2>/dev/null)"
+  # No jq dependency: it isn't always in /opt/homebrew/bin.
+  st="$(/opt/homebrew/bin/tailscale status --json 2>/dev/null |
+    /usr/bin/python3 -c 'import json,sys; print(json.load(sys.stdin).get("BackendState",""))' 2>/dev/null)"
   [[ $st == Running ]] && ok "tailscaled running, tailnet up" || bad "tailscaled loaded, state: ${st:-unknown} (sudo tailscale up?)"
 else
   [[ -d /Applications/Tailscale.app ]] && bad "tailscaled not started: Tailscale app still installed (switch-over pending)" ||
