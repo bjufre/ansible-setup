@@ -5,6 +5,8 @@
 #   setup --no-brew               skip `brew bundle`
 #   setup --tags keyboard,macos   only some roles (any ansible-playbook flag works)
 #   setup tinycast-export         snapshot Tinycast settings into ~/.config/tinycast
+#   setup mac-restart             remote Mac: install updates, restart via fdesetup authrestart
+#   setup remote-mac check        remote Mac: verify sleep, updates, tailscaled
 #   setup rex-export              snapshot Rex app settings + shortcuts into ~/.config/rex/app
 #   setup pi-sessions <area> [user@]host  one-time copy of pi sessions (areas in config.yml)
 #   setup devbox-usb [--test]     render the devbox autoinstall (encrypted disks) for a CIDATA USB
@@ -82,13 +84,45 @@ if [[ "${1:-}" == "devbox" || "${1:-}" == "devbox-host" ]]; then
   exec ansible-playbook "$playbook" -i "${target#*@}," ${user_args[@]+"${user_args[@]}"} ${profile_args[@]+"${profile_args[@]}"} "$@"
 fi
 
+eval "$(/opt/homebrew/bin/brew shellenv)"
+
+# Which kind of Mac this is (config.yml remote_macs / mdm_macs).
+LOCAL_HOSTNAME="$(scutil --get LocalHostName)"
+in_list() { yq -e ".$1 // [] | contains([\"$LOCAL_HOSTNAME\"])" "$REPO/config.yml" >/dev/null 2>&1; }
+MAC_KIND=standard
+in_list mdm_macs && MAC_KIND=mdm
+in_list remote_macs && MAC_KIND=remote
+# HOMEBREW_ prefix: brew passes only those env vars through to the Brewfile.
+case $MAC_KIND in
+remote) export HOMEBREW_SETUP_TAILSCALE=daemon ;;
+mdm) export HOMEBREW_SETUP_TAILSCALE=appstore ;;
+*) export HOMEBREW_SETUP_TAILSCALE=standalone ;;
+esac
+
+if [[ "${1:-}" == "mac-restart" ]]; then
+  # Planned restart of a remote Mac: install pending updates, then restart
+  # with the FileVault key held once, so it comes back with no one typing.
+  say "Installing pending updates (may take a while)"
+  sudo softwareupdate --install --all --no-scan || true
+  say "Restarting with fdesetup authrestart"
+  exec sudo fdesetup authrestart
+fi
+
+if [[ "${1:-}" == "remote-mac" && "${2:-}" == "check" ]]; then
+  exec "$REPO/bin/remote-mac-check"
+fi
+
 run_brew=1
 if [[ "${1:-}" == "--no-brew" ]]; then
   run_brew=0
   shift
 fi
 
-eval "$(/opt/homebrew/bin/brew shellenv)"
+# roles/remote_mac changes system settings: ask for sudo up front.
+become_args=()
+if [[ $MAC_KIND == remote && " $* " != *" -K "* && " $* " != *" --ask-become-pass "* ]]; then
+  become_args=(--ask-become-pass)
+fi
 
 if (( run_brew )); then
   say "brew bundle"
@@ -120,4 +154,5 @@ fi
 say "ansible-playbook"
 cd "$REPO"
 ansible-galaxy collection install -r requirements.yml >/dev/null
-ansible-playbook site.yml "$@"
+ansible-playbook site.yml -e "local_hostname=$LOCAL_HOSTNAME mac_kind=$MAC_KIND" \
+  ${become_args[@]+"${become_args[@]}"} "$@"

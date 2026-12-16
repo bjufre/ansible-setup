@@ -50,6 +50,16 @@ tailscale_authkey_item: Tailscale devbox auth key
 # installed by roles/rex_server (`setup vm cdog`).
 rex_hosts:
   - { label: cdog, endpoint: "ssh://bj@cdog" }
+  - { label: bj-macbook, endpoint: "ssh://bj@bj-macbook" }   # skipped on bj-macbook itself
+
+# Macs by role, matched on `scutil --get LocalHostName` (bin/setup).
+#   remote_macs: always-on, lid closed (roles/remote_mac), Tailscale as the
+#                tailscaled LaunchDaemon so it's up before anyone logs in
+#   mdm_macs:    company-managed; Tailscale from the App Store (MDM blocks the
+#                standalone app's system extension)
+#   others:      the standalone Tailscale app
+remote_macs: [bj-macbook]
+mdm_macs: [sf-macbook]
 
 # roles/github_tokens (machines without your SSH key, e.g. cdog): 1Password API
 # Credential items in op_vault, value in the `credential` field.

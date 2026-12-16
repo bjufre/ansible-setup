@@ -1,0 +1,6 @@
+- name: Reload power watcher
+  become: true
+  ansible.builtin.shell: |
+    launchctl bootout system/dev.bjufre.remote-mac-power 2>/dev/null || true
+    launchctl bootstrap system /Library/LaunchDaemons/dev.bjufre.remote-mac-power.plist
+  changed_when: true

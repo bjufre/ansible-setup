@@ -96,8 +96,15 @@ cask "mongodb-compass"
 cask "google-drive"
 cask "autofirma"            # cert imported from 1Password by roles/autofirma
 
-# ── Mac App Store (needs App Store sign-in) ────────────────
-# Tailscale: App Store build, not the tailscale-app cask. The cask installs a
-# system extension, which MDM-managed Macs (Stark) block (OSSystemExtension
-# error 10); this one uses an in-app VPN extension instead.
-mas "Tailscale", id: 1475387142
+# ── Tailscale: one variant per Mac (HOMEBREW_SETUP_TAILSCALE, set by bin/setup;
+# Homebrew drops env vars that don't start with HOMEBREW_) ──
+#   daemon:     remote Macs; open-source tailscaled as a LaunchDaemon (roles/
+#               remote_mac), up after `fdesetup authrestart` with no one logged in
+#   appstore:   MDM Macs (Stark); the standalone app's system extension is
+#               blocked there (OSSystemExtension error 10). Needs App Store sign-in.
+#   standalone: everything else; Tailscale's recommended app
+case ENV.fetch("HOMEBREW_SETUP_TAILSCALE", "standalone")
+when "daemon" then brew "tailscale"
+when "appstore" then mas "Tailscale", id: 1475387142
+else cask "tailscale-app"
+end

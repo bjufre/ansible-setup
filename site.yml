@@ -12,6 +12,8 @@
     - { role: keyboard, tags: [keyboard] }
     - { role: macos, tags: [macos] }
     - { role: dock, tags: [dock] }
+    # bin/setup passes mac_kind (config.yml remote_macs / mdm_macs)
+    - { role: remote_mac, tags: [remote_mac], when: mac_kind | default('standard') == 'remote' }
     - { role: ssh, tags: [ssh] }
     - { role: fonts, tags: [fonts] }
     - { role: autofirma, tags: [autofirma] }

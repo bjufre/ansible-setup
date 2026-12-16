@@ -49,6 +49,34 @@ setup pi-sessions personal --dry-run         # list what an area would copy
 
 Areas are `include`/`exclude` regexes on each session's working directory, in `config.yml` under `pi_session_areas`. Paths are rewritten whenever the target's home folder differs (e.g. `/Users/bj` → `/Users/<other>` or `/home/bj`). The target needs Remote Login on (macOS: System Settings → General → Sharing); the `ssh` role already authorizes your 1Password key there. Scratch sessions outside `$HOME` (`/tmp`, review sandboxes) are skipped, and existing files on the target are never overwritten. On a Linux target, folder names and session headers (`cwd`, `parentSession`) are rewritten, so `pi -r` lists the sessions under the same projects there.
 
+## Remote Mac (lid closed, always on)
+
+Macs listed in `config.yml` under `remote_macs` (today `bj-macbook`) get `roles/remote_mac`: `setup` asks for sudo there. The plan is in `docs/plans/remote-mac.md`.
+
+What the role does:
+- **Lid closed:** sleep is disabled only while on AC; a LaunchDaemon checks the power source every minute.
+- **Idle on AC:** never sleeps; the display turns off after 10 minutes.
+- **Updates:** downloaded automatically, but macOS updates never install or restart on their own.
+- **Tailscale:** runs as the `tailscaled` LaunchDaemon instead of the app.
+
+```sh
+setup --no-brew --tags remote_mac   # apply (asks for sudo)
+setup remote-mac check              # verify
+setup mac-restart                   # install updates + restart without typing the FileVault password
+```
+
+By hand, once:
+1. **Tailscale switch.** Two clients fight over the tunnel, so the role won't start `tailscaled` while the app is installed:
+   1. Tailscale app → Log out → Quit.
+   2. `brew uninstall --cask tailscale-app`
+   3. In the admin console, delete the old node.
+   4. `setup --no-brew --tags remote_mac`, then `sudo tailscale up --hostname=bj-macbook` and approve in the browser.
+   5. The new node has a new 100.x address. Update any ACL that names the old address.
+2. **Screen Sharing:** System Settings → General → Sharing. After `mac-restart`, nobody is logged in: log in once over Screen Sharing (tailnet) to start the 1Password agent and dotsync.
+3. **Charge Limit 80%:** System Settings → Battery → Charging (macOS 26.4+).
+
+After a crash, FileVault waits for the password at the Mac itself. Power cuts don't matter: the battery carries it.
+
 ## Devbox install (encrypted)
 
 ```sh

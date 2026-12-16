@@ -1,0 +1,154 @@
+# Always-on remote Mac (config.yml remote_macs). Plan: docs/plans/remote-mac.md
+#   - lid closed: sleep disabled only while on AC (LaunchDaemon flips it each minute)
+#   - AC idle settings; battery settings untouched
+#   - macOS updates download but never install/restart on their own (`setup mac-restart`)
+#   - Tailscale as the tailscaled LaunchDaemon (up after authrestart, no login needed)
+# Manual (README): Screen Sharing, Charge Limit 80%, the one-time Tailscale switch.
+- name: Remote Mac
+  become: true
+  block:
+    - name: AC power settings
+      ansible.builtin.shell:
+        executable: /bin/bash
+        cmd: |
+          set -euo pipefail
+          want="sleep 0 disksleep 0 displaysleep 10 standby 0 powernap 0 tcpkeepalive 1 womp 1"
+          ac="$(pmset -g custom | awk '/^AC Power:/{f=1;next} /^[A-Z].*Power:/{f=0} f{print $1, $2}')"
+          changed=0
+          set -- $want
+          while (($#)); do
+            k=$1 v=$2; shift 2
+            grep -qx "$k $v" <<<"$ac" || { pmset -c "$k" "$v"; changed=1; }
+          done
+          ((changed)) && echo CHANGED || true
+      register: rm_pmset
+      changed_when: "'CHANGED' in rm_pmset.stdout"
+
+    - name: /usr/local/libexec
+      ansible.builtin.file:
+        path: /usr/local/libexec
+        state: directory
+        mode: "0755"
+
+    - name: Power-source watcher script
+      ansible.builtin.copy:
+        dest: /usr/local/libexec/remote-mac-power
+        mode: "0755"
+        owner: root
+        group: wheel
+        content: |
+          #!/bin/sh
+          # Managed by ansible-setup (roles/remote_mac). Lid-closed sleep stays
+          # off only on AC; on battery the Mac sleeps normally (bag, travel).
+          if pmset -g ps | head -1 | grep -q "AC Power"; then want=1; else want=0; fi
+          have=$(pmset -g | awk '/SleepDisabled/ {print $2}')
+          [ "${have:-0}" = "$want" ] && exit 0
+          pmset -a disablesleep "$want"
+          echo "$(date '+%F %T') disablesleep $want"
+      notify: Reload power watcher
+
+    - name: Power-source watcher LaunchDaemon
+      ansible.builtin.copy:
+        dest: /Library/LaunchDaemons/dev.bjufre.remote-mac-power.plist
+        mode: "0644"
+        owner: root
+        group: wheel
+        content: |
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>Label</key><string>dev.bjufre.remote-mac-power</string>
+            <key>ProgramArguments</key><array><string>/usr/local/libexec/remote-mac-power</string></array>
+            <key>RunAtLoad</key><true/>
+            <key>StartInterval</key><integer>60</integer>
+            <key>StandardOutPath</key><string>/var/log/remote-mac-power.log</string>
+            <key>StandardErrorPath</key><string>/var/log/remote-mac-power.log</string>
+          </dict></plist>
+      notify: Reload power watcher
+
+    - name: Power watcher loaded
+      ansible.builtin.command: launchctl print system/dev.bjufre.remote-mac-power
+      register: rm_watch
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Load power watcher
+      when: rm_watch.rc != 0
+      ansible.builtin.command: launchctl bootstrap system /Library/LaunchDaemons/dev.bjufre.remote-mac-power.plist
+      changed_when: true
+
+    # Downloads and security responses stay automatic; macOS updates (which
+    # restart) wait for `setup mac-restart`.
+    - name: Software update policy
+      community.general.osx_defaults:
+        domain: /Library/Preferences/com.apple.SoftwareUpdate
+        key: "{{ item.key }}"
+        type: bool
+        value: "{{ item.value }}"
+      loop:
+        - { key: AutomaticallyInstallMacOSUpdates, value: false }
+        - { key: AutomaticDownload, value: true }
+        - { key: CriticalUpdateInstall, value: true }
+        - { key: ConfigDataInstall, value: true }
+      loop_control:
+        label: "{{ item.key }}={{ item.value }}"
+
+    # tailscaled (brew formula, from the Brewfile's daemon variant) as a system
+    # daemon. Not started while the Tailscale app is installed: two clients
+    # fight over the tunnel. Switch-over steps: README "Remote Mac".
+    - name: tailscaled LaunchDaemon
+      ansible.builtin.copy:
+        dest: /Library/LaunchDaemons/com.tailscale.tailscaled.plist
+        mode: "0644"
+        owner: root
+        group: wheel
+        content: |
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>Label</key><string>com.tailscale.tailscaled</string>
+            <key>ProgramArguments</key><array><string>/opt/homebrew/opt/tailscale/bin/tailscaled</string></array>
+            <key>RunAtLoad</key><true/>
+            <key>KeepAlive</key><true/>
+            <key>StandardOutPath</key><string>/var/log/tailscaled.log</string>
+            <key>StandardErrorPath</key><string>/var/log/tailscaled.log</string>
+          </dict></plist>
+
+    - name: Tailscale app still installed?
+      ansible.builtin.stat:
+        path: /Applications/Tailscale.app
+      register: rm_ts_app
+
+    - name: tailscaled loaded
+      ansible.builtin.command: launchctl print system/com.tailscale.tailscaled
+      register: rm_tsd
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Start tailscaled
+      when: not rm_ts_app.stat.exists and rm_tsd.rc != 0
+      ansible.builtin.command: launchctl bootstrap system /Library/LaunchDaemons/com.tailscale.tailscaled.plist
+      changed_when: true
+
+- name: Tailscale switch-over pending
+  when: rm_ts_app.stat.exists
+  ansible.builtin.debug:
+    msg:
+      - "tailscaled is installed but NOT started: the Tailscale app is still installed."
+      - "One-time switch (README, Remote Mac): Tailscale app → Log out; quit it;"
+      - "  brew uninstall --cask tailscale-app; delete the old node in the admin console;"
+      - "  setup --tags remote_mac; sudo tailscale up --hostname={{ local_hostname }}"
+
+# brew services' per-user agent from an old install (fails, conflicts).
+- name: Unload old per-user tailscale agent
+  ansible.builtin.shell: |
+    launchctl bootout "gui/$(id -u)/homebrew.mxcl.tailscale" 2>/dev/null && echo CHANGED || true
+  register: rm_old_agent
+  changed_when: "'CHANGED' in rm_old_agent.stdout"
+
+- name: Old per-user tailscale agent
+  ansible.builtin.file:
+    path: "{{ home }}/Library/LaunchAgents/homebrew.mxcl.tailscale.plist"
+    state: absent

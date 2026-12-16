@@ -70,7 +70,8 @@
   environment:
     LABEL: "{{ item.label }}"
     ENDPOINT: "{{ item.endpoint }}"
-  loop: "{{ rex_hosts }}"
+  # A Mac doesn't add itself as a remote host.
+  loop: "{{ rex_hosts | rejectattr('label', 'equalto', local_hostname | default('')) | list }}"
   loop_control:
     label: "{{ item.label }}"
   register: rex_hosts_add

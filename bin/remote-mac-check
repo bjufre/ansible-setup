@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2015 # `c && ok || bad`: ok/bad always succeed
+# `setup remote-mac check`: is this Mac ready to run with the lid closed?
+# Read-only. Prints one line per check; exits 1 if any fails.
+set -uo pipefail
+fail=0
+ok() { printf '  ok    %s\n' "$*"; }
+bad() { printf '  FAIL  %s\n' "$*"; fail=1; }
+
+power="$(pmset -g ps | head -1)"
+sleep_disabled="$(pmset -g | awk '/SleepDisabled/ {print $2}')"
+if [[ $power == *"AC Power"* ]]; then
+  [[ ${sleep_disabled:-0} == 1 ]] && ok "on AC, lid-closed sleep disabled" || bad "on AC but SleepDisabled=${sleep_disabled:-0}"
+else
+  [[ ${sleep_disabled:-0} == 0 ]] && ok "on battery, normal sleep" || bad "on battery but SleepDisabled=1"
+fi
+
+ac="$(pmset -g custom | awk '/^AC Power:/{f=1;next} /^[A-Z].*Power:/{f=0} f{print $1, $2}')"
+for kv in "sleep 0" "disksleep 0" "standby 0" "powernap 0" "womp 1"; do
+  grep -qx "$kv" <<<"$ac" && ok "AC $kv" || bad "AC $kv (have: $(grep "^${kv% *} " <<<"$ac"))"
+done
+
+launchctl print system/dev.bjufre.remote-mac-power >/dev/null 2>&1 &&
+  ok "power watcher loaded" || bad "power watcher not loaded"
+
+auto="$(defaults read /Library/Preferences/com.apple.SoftwareUpdate AutomaticallyInstallMacOSUpdates 2>/dev/null)"
+[[ $auto == 0 ]] && ok "macOS updates don't install on their own" || bad "AutomaticallyInstallMacOSUpdates=${auto:-unset}"
+
+if launchctl print system/com.tailscale.tailscaled >/dev/null 2>&1; then
+  st="$(/opt/homebrew/bin/tailscale status --json 2>/dev/null | /opt/homebrew/bin/jq -r .BackendState 2>/dev/null)"
+  [[ $st == Running ]] && ok "tailscaled running, tailnet up" || bad "tailscaled loaded, state: ${st:-unknown} (sudo tailscale up?)"
+else
+  [[ -d /Applications/Tailscale.app ]] && bad "tailscaled not started: Tailscale app still installed (switch-over pending)" ||
+    bad "tailscaled not loaded"
+fi
+
+[[ "$(fdesetup status 2>/dev/null)" == *On* ]] && ok "FileVault on (restart with: setup mac-restart)" || ok "FileVault off"
+
+# Information only.
+echo "  info  sleep blockers: $(pmset -g assertions | awk '/PreventSystemSleep|PreventUserIdleSystemSleep/ && /pid/ {print $2}' | sort -u | tr '\n' ' ')"
+exit $fail
