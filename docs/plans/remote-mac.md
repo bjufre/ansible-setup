@@ -1,6 +1,13 @@
 # Plan: bj-macbook as an always-on remote Mac
 
-Status: draft, not applied. Owner: ansible-setup session.
+Status: applied 12-16 (role, tailscaled switch, Screen Sharing, Charge Limit). Lid test **failed**; fix in progress (HDMI dummy plug). Owner: ansible-setup session.
+
+## Lid test 12-16: failed
+- Sleep stayed disabled the whole time (`SleepDisabled 1`, no watcher change), so the Mac did not sleep.
+- At 09:58, with the lid closed, WindowServer's main thread stalled for 40 s and the userspace watchdog killed it (`WindowServer_…userspace_watchdog_timeout.spin`). That ends the GUI session: Rex server, pi, the 1Password agent and dotsync go with it; sshd and tailscaled survive.
+- Context: heavy indexing after a restart at 08:53 (cpu_resource reports for mds_stores, fseventsd, apfsd, spotlightknowledged).
+- [Inferred] Lid closed with no display at all isn't a configuration Apple supports, and WindowServer has nothing to drive.
+- **Decision (user):** an HDMI dummy plug, so the Mac runs in Apple's clamshell mode (lid closed with a display attached). The role is unchanged. Retest with the plug in.
 
 ## What
 bj-macbook stays plugged in with the lid closed. You use it from sf-macbook (Rex over ssh): side projects, and the main place where `~/.config` changes are made. It should come back with as little help as possible after a restart.

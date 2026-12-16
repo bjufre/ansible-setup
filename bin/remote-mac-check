@@ -38,6 +38,15 @@ fi
 
 [[ "$(fdesetup status 2>/dev/null)" == *On* ]] && ok "FileVault on (restart with: setup mac-restart)" || ok "FileVault off"
 
+# Lid closed needs a display attached (dummy plug), or WindowServer can stall.
+displays="$(system_profiler SPDisplaysDataType 2>/dev/null | grep -c 'Resolution:' || true)"
+clam="$(ioreg -r -k AppleClamshellState -d 1 | grep -o '"AppleClamshellState" = [A-Za-z]*' | awk '{print $3}')"
+if [[ $clam == Yes && ${displays:-0} -eq 0 ]]; then
+  bad "lid closed with no display attached (plug in the HDMI dummy plug)"
+else
+  ok "display: ${displays:-0} attached, lid closed: ${clam:-?}"
+fi
+
 # Information only.
 echo "  info  sleep blockers: $(pmset -g assertions | awk '/PreventSystemSleep|PreventUserIdleSystemSleep/ && /pid/ {print $2}' | sort -u | tr '\n' ' ')"
 exit $fail

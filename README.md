@@ -74,6 +74,7 @@ By hand, once:
    5. The new node has a new 100.x address. Update any ACL that names the old address.
 2. **Screen Sharing:** System Settings → General → Sharing. After `mac-restart`, nobody is logged in: log in once over Screen Sharing (tailnet) to start the 1Password agent and dotsync.
 3. **Charge Limit 80%:** System Settings → Battery → Charging (macOS 26.4+).
+4. **HDMI dummy plug, always connected.** With the lid closed and no display at all, WindowServer stalled and was killed, which logged out the session (12-16). The plug puts the Mac in Apple's clamshell mode.
 
 After a crash, FileVault waits for the password at the Mac itself. Power cuts don't matter: the battery carries it.
 
