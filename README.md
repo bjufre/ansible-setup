@@ -137,7 +137,7 @@ Each `devbox.yml` run first takes an Incus snapshot of the container (`ansible-<
 | ssh | Writes `~/.ssh/config` to use the 1Password agent, and adds keys marked `authorize` to `~/.ssh/authorized_keys` so your other machines can log in. Only public keys go to disk. |
 | fonts | Installs paid fonts (Berkeley Mono) from 1Password Documents |
 | autofirma | Imports the FNMT `.p12` from 1Password into the login keychain |
-| dotfiles | Clones `bjufre/.dotfiles` into `~/.config` and `nvim-config` into `~/.config/nvim`, then adds the symlinks |
+| dotfiles | Clones `bjufre/.dotfiles` into `~/.config` (includes the Neovim config in `nvim/`), then adds the symlinks |
 | runtimes | mise and its tools, neovim through bob, Claude Code, pi through bun |
 | projects | Clones the repos in `config.yml` → `projects` |
 | obsidian | Clones the vault `bjufre/through-the-mist` and registers it with Obsidian. Afterwards the obsidian-git plugin syncs it: pull on open, then commit, push and pull every 10 minutes. |

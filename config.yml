@@ -22,7 +22,6 @@ autofirma_cert_item: AutoFirma certificate
 
 dotfiles:
   - { repo: "git@github.com:bjufre/.dotfiles.git", dest: "{{ config_dir }}" }
-  - { repo: "git@github.com:bjufre/nvim-config.git", dest: "{{ config_dir }}/nvim" }
 
 # git needs none: it reads ~/.config/git/config and ~/.config/git/ignore natively.
 symlinks:
@@ -30,7 +29,7 @@ symlinks:
   - { src: "{{ config_dir }}/.iex.exs", dest: "{{ home }}/.iex.exs" }
   - { src: "{{ config_dir }}/.pi", dest: "{{ home }}/.pi" }
 
-nvim_version: nightly
+nvim_version: stable
 
 bun_globals:
   - { package: "@earendil-works/pi-coding-agent", bin: pi }

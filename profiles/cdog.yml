@@ -24,4 +24,3 @@ pi_version: 1.9.1
 # Until the branch exists on GitHub, the clone stays on main and says so.
 dotfiles:
   - { repo: "git@github.com:bjufre/.dotfiles.git", dest: "{{ config_dir }}", branch: rex-cutover }
-  - { repo: "git@github.com:bjufre/nvim-config.git", dest: "{{ config_dir }}/nvim" }
