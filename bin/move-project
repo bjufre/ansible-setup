@@ -1,0 +1,331 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016 # remote scripts are single-quoted: they expand on the target
+# Move a project tree to another machine at the SAME absolute path.
+#
+#   setup move-project <project> [user@]host             pre-seed (source may be live)
+#   setup move-project <project> [user@]host --delta     after the freeze: catch up exactly
+#   setup move-project <project> [user@]host --verify    compare both sides, change nothing
+#   setup move-project <project> [user@]host --dry-run   show what would happen
+#   (--config FILE: read the project from FILE instead of config.yml; for tests)
+#
+# Project definition: config.yml → move_projects.<project>. Per repo:
+#   .bare/ (the git store) is copied 1:1 with rsync, except its worktrees/ admin
+#   dir; every worktree is then REBUILT on the target with `git worktree add` at
+#   its old path + the repo's hook (dependencies installed natively there).
+#   Uncommitted work (staged, unstaged, untracked) travels as patches + a tar.
+# Refuses once the target's live marker exists (sessions run there). No --force.
+# Plan: ~/.config/.pi/docs/plans/coursedog-rex-cutover-plan.md (B, move-project).
+set -euo pipefail
+
+REPO="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+RSYNC=/opt/homebrew/bin/rsync
+usage="usage: move-project <project> [user@]host [--delta|--verify|--dry-run] [--config FILE]"
+
+project="${1:?$usage}"
+target="${2:?$usage}"
+shift 2
+mode=preseed config="$REPO/config.yml"
+while (($#)); do
+  case "$1" in
+  --delta) mode='delta' ;;
+  --verify) mode='verify' ;;
+  --dry-run) mode='dryrun' ;;
+  --config) config="${2:?$usage}"; shift ;;
+  *) echo "$usage" >&2; exit 2 ;;
+  esac
+  shift
+done
+
+say() { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
+note() { printf '    %s\n' "$*"; }
+die() { printf '\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
+
+[[ -x $RSYNC ]] || die "$RSYNC missing (brew install rsync; macOS openrsync lacks needed options)"
+cfg="$(yq -o json ".move_projects.\"$project\" // \"\"" "$config")"
+[[ $cfg != '""' && -n $cfg ]] || die "no move_projects.$project in $config"
+q() { jq -r "$1" <<<"$cfg"; }
+ROOT="$(q .root)"
+[[ -d $ROOT ]] || die "source root $ROOT missing"
+STATE="$HOME/.local/state/cutover/$project"
+mkdir -p "$STATE"
+
+# One multiplexed ssh connection for the hundreds of small calls below.
+SSH_OPTS=(-o BatchMode=yes -o ControlMaster=auto -o "ControlPath=$STATE/ssh-%C" -o ControlPersist=120)
+# -n: never read our stdin (callers loop over `read`).
+rsh() { ssh -n "${SSH_OPTS[@]}" "$target" "$@"; }
+# Run a bash script on the target; variables are passed as quoted assignments.
+remote() { # remote VAR=value... -- script
+  local assigns=""
+  while [[ $1 != -- ]]; do assigns+="$(printf '%q' "${1%%=*}")=$(printf '%q' "${1#*=}") "; shift; done
+  shift
+  { printf 'set -euo pipefail\n'; [[ -n $assigns ]] && printf 'export %s\n' "$assigns"; printf '%s\n' "$1"; } |
+    ssh "${SSH_OPTS[@]}" "$target" bash -s
+}
+RS=("$RSYNC" -aH --info=stats0 -e "ssh ${SSH_OPTS[*]}")
+
+# ── Guards ───────────────────────────────────────────────────────────────────
+marker="$(q '.live_marker // ""')"
+if [[ -n $marker ]]; then
+  [[ ! -e $HOME/$marker ]] || die "live marker $HOME/$marker exists here"
+  rsh "test ! -e \"\$HOME/$marker\"" || die "live marker ~/$marker exists on $target: sessions run there; refusing"
+fi
+rsh "command -v rsync >/dev/null && command -v git >/dev/null" || die "$target needs rsync and git"
+
+# ── Source worktrees (git worktree list --porcelain) → TSV: path branch sha ──
+worktrees() { # repo_dir
+  git -C "$1/.bare" worktree list --porcelain | awk '
+    /^worktree /{p=substr($0,10); b=""; s=""; bare=0; pr=0; next}
+    /^HEAD /{s=$2} /^branch /{b=$2; sub("^refs/heads/","",b)} /^bare$/{bare=1} /^prunable/{pr=1}
+    /^$/{ if (p!="" && !bare && !pr) printf "%s\t%s\t%s\n", p, (b==""?"-":b), s; p="" }
+    END{ if (p!="" && !bare && !pr) printf "%s\t%s\t%s\n", p, (b==""?"-":b), s }'
+}
+
+# The first worktree (e.g. dev) is built before the others: they copy from it.
+ordered_worktrees() { # repo_dir first
+  local all; all="$(worktrees "$1")"
+  awk -F'\t' -v f="$1/$2" '$1==f' <<<"$all"
+  awk -F'\t' -v f="$1/$2" '$1!=f' <<<"$all"
+}
+
+# ── Uncommitted work → $STATE/patches/<repo>/<worktree>/ ─────────────────────
+capture_dirty() { # wt_path out_dir
+  local wt="$1" out="$2"
+  rm -rf "$out"; mkdir -p "$out"
+  git -C "$wt" diff --cached --binary >"$out/staged.patch"
+  git -C "$wt" diff --binary >"$out/unstaged.patch"
+  # Untracked, not ignored; .pi is a link the hook recreates.
+  # No macOS metadata (xattrs, ._ files): the target is Linux.
+  (cd "$wt" && git ls-files -o --exclude-standard -z | { grep -zv '^\.pi$' || true; } |
+    COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata --null -T - -cf "$out/untracked.tar")
+}
+
+# ── .bare copy ───────────────────────────────────────────────────────────────
+copy_bare() { # repo_dir strict(0|1)
+  local dir="$1" strict="$2" rc try
+  local args=(--exclude=/worktrees/ --exclude='tmp_*' --exclude='*.lock' --exclude='incoming-*')
+  ((strict)) && args+=(--delete)
+  rsh "mkdir -p '$dir/.bare'"
+  for try in 1 2 3; do
+    rc=0
+    "${RS[@]}" "${args[@]}" "$dir/.bare/" "$target:$dir/.bare/" || rc=$?
+    ((rc == 0)) && break
+    # 23/24: files changed or vanished mid-copy (source live). Pre-seed: retry,
+    # then let fsck decide. Delta (frozen source): any of it is a failure.
+    if ((rc != 23 && rc != 24)) || ((strict)); then die "rsync .bare $dir: exit $rc"; fi
+    note "rsync exit $rc (source busy), retry $try"
+  done
+  "${RS[@]}" "$dir/.git" "$target:$dir/.git"
+  remote D="$dir" -- '
+    git -C "$D/.bare" config core.ignorecase false
+    git -C "$D/.bare" config --unset core.precomposeunicode || true
+    git -C "$D/.bare" fsck --connectivity-only --no-progress >/dev/null'
+}
+
+copy_paths() { # delete(0|1)
+  local del="$1" p f args=()
+  ((del)) && args+=(--delete)
+  while IFS= read -r p; do
+    [[ -n $p ]] || continue
+    if [[ -e $ROOT/$p ]]; then
+      # ${a[@]+...}: an empty array is "unbound" under set -u in macOS bash 3.2
+      "${RS[@]}" ${args[@]+"${args[@]}"} --relative "$ROOT/./$p" "$target:$ROOT/"
+    else note "skip $p (not in source)"; fi
+  done < <(q '.copy[]?')
+  while IFS= read -r f; do
+    "${RS[@]}" --relative "$ROOT/./$f" "$target:$ROOT/"
+  done < <(glob_files)
+  return 0
+}
+
+# copy_globs → existing files, relative to ROOT. Expanded inside ROOT only
+# (unquoted $(...) would glob against the current directory).
+glob_files() {
+  local g p
+  while IFS= read -r g; do
+    [[ -n $g ]] || continue
+    for p in "$ROOT"/$g; do [[ -f $p ]] && printf '%s\n' "${p#"$ROOT"/}"; done
+  done < <(q '.copy_globs[]?')
+  return 0
+}
+
+# Files from a source worktree into the same target worktree (missing ones skipped).
+copy_wt_files() { # wt_path jq-list
+  local wt="$1" f
+  for f in $(q "$2"); do
+    [[ -f $wt/$f ]] && "${RS[@]}" --relative "$wt/./$f" "$target:$wt/"
+  done
+  return 0
+}
+
+# ── Build / update one worktree on the target ────────────────────────────────
+build_worktree() { # repo_json path branch sha is_first
+  local rj="$1" wt="$2" br="$3" sha="$4" first="$5" name dir pd
+  dir="$ROOT/$(jq -r .name <<<"$rj")"
+  name="$(basename "$wt")"
+  pd="$STATE/patches/$(jq -r .name <<<"$rj")/$name"
+  capture_dirty "$wt" "$pd"
+  note "$name: branch ${br} ($(cut -c1-8 <<<"$sha")), dirty: $(wc -c <"$pd/staged.patch" | tr -d ' ')+$(wc -c <"$pd/unstaged.patch" | tr -d ' ') bytes, untracked tar $(wc -c <"$pd/untracked.tar" | tr -d ' ')"
+  rsh "mkdir -p \"\$HOME/.cache/move-project\""
+  "${RS[@]}" "$pd/" "$target:.cache/move-project/$name/"
+
+  # 1. worktree at the source's commit, then the uncommitted work on top
+  remote D="$dir" WT="$wt" BR="$br" SHA="$sha" PD=".cache/move-project/$name" -- '
+    fresh=0
+    if [ ! -e "$WT/.git" ]; then
+      if [ "$BR" != "-" ]; then git -C "$D/.bare" worktree add -q "$WT" "$BR"
+      else git -C "$D/.bare" worktree add -q --detach "$WT" "$SHA"; fi
+      fresh=1
+    fi
+    cd "$WT"
+    lock_before="$(sha256sum pnpm-lock.yaml 2>/dev/null || true)"
+    if [ $fresh = 0 ]; then
+      # Same state as the source: its branch/commit, nothing else (never clean -x:
+      # node_modules and .env stay).
+      if [ "$BR" != "-" ]; then git checkout -q -f "$BR"; else git checkout -q -f --detach "$SHA"; fi
+      git reset -q --hard
+      git clean -fdq
+    fi
+    [ "$(git rev-parse HEAD)" = "$SHA" ] || { echo "HEAD $(git rev-parse HEAD) != source $SHA" >&2; exit 1; }
+    [ -s "$HOME/$PD/staged.patch" ] && git apply --index "$HOME/$PD/staged.patch"
+    [ -s "$HOME/$PD/unstaged.patch" ] && git apply "$HOME/$PD/unstaged.patch"
+    [ -s "$HOME/$PD/untracked.tar" ] && tar -xf "$HOME/$PD/untracked.tar"
+    lock_after="$(sha256sum pnpm-lock.yaml 2>/dev/null || true)"
+    echo "fresh=$fresh lockchanged=$([ "$lock_before" = "$lock_after" ] && echo 0 || echo 1)" >"$HOME/$PD/result"'
+  local result fresh lock
+  result="$(rsh "cat \"\$HOME/.cache/move-project/$name/result\"")"
+  fresh="$(sed -n 's/.*fresh=\([01]\).*/\1/p' <<<"$result")"
+  lock="$(sed -n 's/.*lockchanged=\([01]\).*/\1/p' <<<"$result")"
+
+  # 2. files the hook needs (first worktree), then the hook, then this worktree's own files
+  if ((first)); then
+    copy_wt_files "$wt" '.first_files[]?'
+    if [[ $(jq -r '.npmrc // false' <<<"$rj") == true && -f $wt/.npmrc ]]; then
+      remote WT="$wt" -- '
+        tok="$(cat "$HOME/.local/state/github/npm")"
+        sed -i "s#^//npm.pkg.github.com/:_authToken=.*#//npm.pkg.github.com/:_authToken=$tok#" "$WT/.npmrc"'
+    fi
+  fi
+  local hook; hook="$(jq -r .hook <<<"$rj")"
+  if ((fresh)); then
+    note "$name: hook: $hook"
+    remote WT="$wt" HOOK="$hook" -- '
+      cd "$WT"
+      # Interactive zsh: ccsync, wt and mise come from .zshrc. Tools per mise.toml.
+      zsh -lic "cd \"\$WT\" && if command -v mise >/dev/null; then mise trust . >/dev/null 2>&1; mise install && mise exec -- $HOOK; else $HOOK; fi" </dev/null'
+  elif ((lock)); then
+    note "$name: pnpm-lock.yaml changed: pnpm install"
+    remote WT="$wt" -- 'cd "$WT"; zsh -lic "cd \"\$WT\" && if command -v mise >/dev/null; then mise exec -- pnpm install; else pnpm install; fi" </dev/null'
+  fi
+  copy_wt_files "$wt" '.worktree_files[]?'
+  remote WT="$wt" CHECKS="$(q '.assert // [] | join(" ")')" -- '
+    for f in $CHECKS; do [ -e "$WT/$f" ] || { echo "missing after hook: $WT/$f" >&2; exit 1; }; done'
+}
+
+# ── Verify one repo: refs, stash reflog, every worktree's state ──────────────
+fingerprint() { # runs locally or remotely (same script): repo_dir, worktree paths
+  cat <<'EOF'
+sha() { if command -v sha256sum >/dev/null; then sha256sum; else shasum -a 256; fi; }
+cd "$D"
+echo "refs $(git -C .bare for-each-ref --format='%(objectname) %(refname)' | LC_ALL=C sort | sha | cut -c1-16)"
+echo "stash-reflog $(git -C .bare reflog show --format=%H refs/stash 2>/dev/null | sha | cut -c1-16)"
+for wt in $WTS; do
+  cd "$wt"
+  s="$(git stash create 2>/dev/null)"; tree="$(git rev-parse "${s:-HEAD}^{tree}")"
+  untracked="$(git ls-files -o --exclude-standard -z | { grep -zv '^\.pi$' || true; } | LC_ALL=C sort -z |
+    while IFS= read -r -d '' f; do printf '%s  %s\n' "$(sha <"$f" | cut -c1-64)" "$f"; done | sha | cut -c1-16)"
+  echo "wt $(basename "$wt") head=$(git rev-parse HEAD) tree=$tree untracked=$untracked"
+done
+EOF
+}
+
+verify_repo() { # repo_dir
+  local dir="$1" wts local_fp remote_fp
+  wts="$(worktrees "$dir" | cut -f1 | tr '\n' ' ')"
+  local_fp="$(D="$dir" WTS="$wts" bash -c "set -euo pipefail; $(fingerprint)")"
+  remote_fp="$(remote D="$dir" WTS="$wts" -- "$(fingerprint)")"
+  if [[ $local_fp == "$remote_fp" ]]; then
+    note "$(basename "$dir"): refs, stash reflog and $(wc -w <<<"$wts" | tr -d ' ') worktrees identical"
+  else
+    diff <(echo "$local_fp") <(echo "$remote_fp") | sed 's/^/    /' >&2
+    return 1
+  fi
+  remote D="$dir" -- 'git -C "$D/.bare" fsck --connectivity-only --no-progress >/dev/null'
+}
+
+# ── Modes ────────────────────────────────────────────────────────────────────
+repos="$(q '[.repos[] | @json] | .[]')"
+
+if [[ $mode == dryrun ]]; then
+  say "Dry run: $project ($ROOT) → $target:$ROOT"
+  note "copy: $(q '.copy | join(", ")') + $(q '.copy_globs | join(", ")')"
+  while IFS= read -r rj; do
+    name="$(jq -r .name <<<"$rj")"
+    note "$name: .bare $(du -sh "$ROOT/$name/.bare" | cut -f1), hook: $(jq -r .hook <<<"$rj")"
+    ordered_worktrees "$ROOT/$name" "$(jq -r .first <<<"$rj")" | while IFS=$'\t' read -r p b s; do
+      d="$( { git -C "$p" status --porcelain | wc -l; } | tr -d ' ')"
+      note "  $(basename "$p")  ${b}  $(cut -c1-8 <<<"$s")  dirty:$d"
+    done
+  done <<<"$repos"
+  exit 0
+fi
+
+if [[ $mode == verify ]]; then
+  say "Verify $project on $target"
+  fail=0
+  while IFS= read -r rj; do verify_repo "$ROOT/$(jq -r .name <<<"$rj")" || fail=1; done <<<"$repos"
+  say "Non-git paths (rsync checksum dry run; no output = identical)"
+  while IFS= read -r p; do
+    [[ -e $ROOT/$p ]] || continue
+    out="$("${RS[@]}" -nc --delete --itemize-changes --relative "$ROOT/./$p" "$target:$ROOT/" | grep -v '^\.d' || true)"
+    if [[ -z $out ]]; then note "$p identical"
+    else note "$p differs:"; head -20 <<<"$out" | sed 's/^/      /'; fail=1; fi
+  done < <(q '.copy[]?'; glob_files)
+  ((fail == 0)) || die "differences found (see above)"
+  say "VERIFIED"
+  exit 0
+fi
+
+if [[ $mode == delta ]]; then
+  # A rebase/merge/bisect mid-flight can't be moved: finish or abort it first.
+  while IFS= read -r rj; do
+    b="$ROOT/$(jq -r .name <<<"$rj")/.bare"
+    for s in "$b" "$b"/worktrees/*; do
+      for f in rebase-merge rebase-apply MERGE_HEAD BISECT_LOG CHERRY_PICK_HEAD REVERT_HEAD; do
+        [[ -e $s/$f ]] && die "$s/$f: an operation is in progress in the source; finish or abort it"
+      done
+    done
+  done <<<"$repos"
+fi
+
+strict=0 del=0
+[[ $mode == delta ]] && strict=1 del=1
+say "$mode: $project → $target:$ROOT"
+rsh "mkdir -p '$ROOT'"
+say "Plain paths"
+copy_paths "$del"
+
+while IFS= read -r rj; do
+  name="$(jq -r .name <<<"$rj")" dir="$ROOT/$name"
+  say "$name: git store"
+  copy_bare "$dir" "$strict"
+  jq -r '.links // {} | to_entries[] | "\(.key)\t\(.value)"' <<<"$rj" | while IFS=$'\t' read -r l t; do
+    remote L="$dir/$l" T="$t" -- '[ -L "$L" ] || ln -s "$T" "$L"'
+  done
+
+  if [[ $mode == delta ]]; then
+    # Worktrees the source no longer has go away on the target too.
+    want="$(worktrees "$dir" | cut -f1)"
+    have="$(remote D="$dir" -- 'git -C "$D/.bare" worktree list --porcelain | sed -n "s/^worktree //p" | grep -v "/\.bare$" || true')"
+    for p in $have; do
+      grep -qxF "$p" <<<"$want" || { note "remove worktree $p"; remote D="$dir" P="$p" -- 'git -C "$D/.bare" worktree remove --force "$P"'; }
+    done
+  fi
+
+  say "$name: worktrees"
+  first="$(jq -r .first <<<"$rj")"
+  ordered_worktrees "$dir" "$first" | while IFS=$'\t' read -r p b s; do
+    build_worktree "$rj" "$p" "$b" "$s" "$([[ $(basename "$p") == "$first" ]] && echo 1 || echo 0)"
+  done
+done <<<"$repos"
+
+say "Done ($mode). Check with: setup move-project $project $target --verify"

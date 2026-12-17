@@ -18,6 +18,7 @@ brew "just"
 brew "terminal-notifier"
 brew "dockutil"             # roles/dock
 brew "xorriso"              # setup devbox-usb (installer ISO with config)
+brew "rsync"                # bin/move-project, bin/pi-sessions (>= 3.2; macOS ships openrsync)
 brew "mas"                  # Mac App Store installs below
 
 # ── Git / review ──────────────────────────────────────
