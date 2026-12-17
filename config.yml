@@ -106,6 +106,8 @@ move_projects:
     # Plain paths copied with rsync (relative to root). Globs match top-level only.
     copy: [.pi, coursedogv3/biscuit-status, coursedog-catalog/.pi]
     copy_globs: ["*.md", "*.ovpn", "*.html", "coursedogv3/*.md", "coursedogv3/*.html"]
+    # Outside the root, relative to $HOME (gitignored, not in the dotfiles): mode kept, parent dir 0700.
+    copy_home: [.config/coursedog/pow-auth.json]   # pow-auth vault + login item ids
     repos:
       - name: coursedogv3
         first: dev                                   # rebuilt first: ccsync copies its .env/.npmrc to the rest

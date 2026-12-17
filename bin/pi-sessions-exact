@@ -9,8 +9,10 @@
 #                 "sessionId" anywhere in them is taken
 #     --ids       one pi session id or session file path per line
 #
-# Per session: the session file, its parentSession chain, its session dir's
-# subagents/, subagent-sessions/ whose cwd is under a selected session's cwd,
+# Per session: the session file, its parentSession chain, its children
+# (<session dir>/<id>/subagents/, plus the older <session dir>/subagents/ and
+# subagent-sessions/ whose cwd is under a selected session's cwd),
+# An id-only entry (rex-crew worker) resolves to sessions/*/*_<id>.jsonl;
 # the claude-agent record (state/claude-agent/sessions/<id>.json) and the Claude
 # transcript it points at (~/.claude/projects/*/<claudeSessionID>.jsonl + dir).
 # trust.json and mcp-project-approvals.json are merged into the target's.
@@ -112,7 +114,16 @@ for s in "${seeds[@]}"; do
     [[ $cur == "$s" ]] && cwds+=("$(jq -r '.cwd // empty' <<<"$h")")
     cur="$(jq -r '.parentSession // empty' <<<"$h")"; depth=$((depth + 1))
   done
-  add_dir "$(dirname "$s")/subagents"
+  add_dir "$(dirname "$s")/subagents"   # older layout: per session dir
+  # Current layout: children sit with their parent, sessions/<cwd>/<parentId>/subagents/
+  # (each with its own claude-agent record + transcript).
+  sid="$(jq -r '.id // empty' <<<"$(header "$s")")"
+  if [[ -n $sid && -d $(dirname "$s")/$sid/subagents ]]; then
+    for c in "$(dirname "$s")/$sid/subagents"/*.jsonl; do
+      [[ -f $c ]] || continue
+      add "$c"; add_claude "$(jq -r '.id // empty' <<<"$(header "$c")")"
+    done
+  fi
 done
 
 # subagent-sessions/ (flat): those started under a selected session's cwd

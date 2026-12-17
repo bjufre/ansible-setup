@@ -135,6 +135,14 @@ copy_paths() { # delete(0|1)
   while IFS= read -r f; do
     "${RS[@]}" --relative "$ROOT/./$f" "$target:$ROOT/"
   done < <(glob_files)
+  # copy_home: single files under $HOME (gitignored config); parent dir kept private.
+  while IFS= read -r f; do
+    [[ -n $f ]] || continue
+    if [[ -f $HOME/$f ]]; then
+      rsh "mkdir -p \"\$HOME/$(dirname "$f")\" && chmod 700 \"\$HOME/$(dirname "$f")\""
+      "${RS[@]}" "$HOME/$f" "$target:$f"
+    else note "skip ~/$f (not here)"; fi
+  done < <(q '.copy_home[]?')
   return 0
 }
 
@@ -281,6 +289,12 @@ if [[ $mode == verify ]]; then
     if [[ -z $out ]]; then note "$p identical"
     else note "$p differs:"; head -20 <<<"$out" | sed 's/^/      /'; fail=1; fi
   done < <(q '.copy[]?'; glob_files)
+  while IFS= read -r f; do
+    [[ -n $f && -f $HOME/$f ]] || continue
+    l="$(shasum -a 256 <"$HOME/$f" | cut -c1-64)"
+    r="$(rsh "sha256sum < \"\$HOME/$f\" 2>/dev/null | cut -c1-64")"
+    if [[ $l == "$r" ]]; then note "\$HOME/$f identical"; else note "\$HOME/$f differs"; fail=1; fi
+  done < <(q '.copy_home[]?')
   ((fail == 0)) || die "differences found (see above)"
   say "VERIFIED"
   exit 0
