@@ -1,0 +1,30 @@
+# Let this dev machine (cdog) open ssh/Rex to your Macs, port 22 only (the
+# Tailscale policy allows nothing else). Its machine key is signing-only, so a
+# separate auth key is used: ~/.ssh/id_ed25519_macs, accepted on each Mac only
+# from this machine's tailnet IP. Run `setup vm …` from the Mac itself: its
+# host key is read from /etc/ssh, not trusted on first contact.
+# profiles: devbox_mac_hosts: [{ name: bj-macbook, user: bj }]
+- name: Mac auth key
+  ansible.builtin.command: >-
+    ssh-keygen -t ed25519 -N "" -C "{{ ansible_facts.hostname }}→macs"
+    -f {{ home }}/.ssh/id_ed25519_macs
+  args:
+    creates: "{{ home }}/.ssh/id_ed25519_macs"
+
+- name: Mac auth public key
+  ansible.builtin.slurp:
+    src: "{{ home }}/.ssh/id_ed25519_macs.pub"
+  register: mac_access_pub
+
+- name: This machine's tailnet IPv4
+  ansible.builtin.command: tailscale ip -4
+  register: mac_access_ip
+  changed_when: false
+  check_mode: false
+
+- name: Each Mac
+  ansible.builtin.include_tasks: mac.yml
+  loop: "{{ devbox_mac_hosts }}"
+  loop_control:
+    loop_var: mac
+    label: "{{ mac.name }}"

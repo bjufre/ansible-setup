@@ -43,4 +43,5 @@
     - { role: docker, tags: [docker], when: devbox_docker }
     - { role: tailscale, tags: [tailscale], when: devbox_tailscale }
     - { role: rex_server, tags: [rex], when: devbox_rex_server }
+    - { role: mac_access, tags: [mac_access], when: "devbox_mac_hosts | default([]) | length > 0" }
     - { role: dotsync, tags: [dotsync] }   # last: captures PATH

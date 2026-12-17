@@ -53,9 +53,17 @@
       failed_when: false
       check_mode: false
 
-    - name: Pin pi to {{ pi_version | default('-') }}
+    # "latest": resolved against npm on the Mac, so the check stays exact.
+    - name: Resolve pi version
+      when: pi_version is defined
+      ansible.builtin.set_fact:
+        pi_target_version: >-
+          {{ lookup('ansible.builtin.pipe', 'npm view @earendil-works/pi-coding-agent version')
+             if pi_version | string == 'latest' else pi_version | string }}
+
+    - name: Pin pi to {{ pi_target_version | default('-') }}
       when:
         - pi_version is defined
-        - pi_current.stdout | default('') | trim != pi_version | string
-      ansible.builtin.command: bun add -g @earendil-works/pi-coding-agent@{{ pi_version }}
+        - pi_current.stdout | default('') | trim != pi_target_version
+      ansible.builtin.command: bun add -g @earendil-works/pi-coding-agent@{{ pi_target_version }}
       changed_when: true

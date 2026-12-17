@@ -17,8 +17,12 @@ devbox_docker: true
 devbox_rex_server: true
 coursedog_stack: true
 
-# Same pi as the laptop while sessions move between them (no skew on resume).
-pi_version: 1.9.1
+# Latest pi on every run (the laptop follows latest too, so no skew on resume).
+pi_version: latest
+
+# ssh/Rex from cdog to these Macs (roles/mac_access; tcp:22 only, per Tailscale policy).
+devbox_mac_hosts:
+  - { name: bj-macbook, user: bj }
 
 # ~/.config follows the cutover branch on cdog only (dotsync then pulls it).
 # Until the branch exists on GitHub, the clone stays on main and says so.

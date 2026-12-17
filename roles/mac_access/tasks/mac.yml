@@ -1,0 +1,78 @@
+- name: "{{ mac.name }}: host key (read on the Mac itself)"
+  delegate_to: localhost
+  ansible.builtin.shell: |
+    set -eu
+    here="$(scutil --get LocalHostName)"
+    if [ "$here" != "{{ mac.name }}" ]; then
+      echo "run setup from {{ mac.name }} (here: $here): its host key is read locally" >&2; exit 1
+    fi
+    cat /etc/ssh/ssh_host_ed25519_key.pub
+  register: mac_hostkey
+  changed_when: false
+  check_mode: false
+
+- name: "{{ mac.name }}: known_hosts"
+  ansible.builtin.lineinfile:
+    path: "{{ home }}/.ssh/known_hosts"
+    regexp: "^{{ mac.name | regex_escape }} ssh-ed25519 "
+    line: "{{ mac.name }} {{ mac_hostkey.stdout.split()[0:2] | join(' ') }}"
+    create: true
+    mode: "0600"
+
+# ~/.ssh/config only pulls in config.local (machine-specific, as on the Macs).
+- name: ~/.ssh/config includes config.local
+  ansible.builtin.lineinfile:
+    path: "{{ home }}/.ssh/config"
+    line: Include ~/.ssh/config.local
+    insertbefore: BOF
+    create: true
+    mode: "0600"
+
+- name: "{{ mac.name }}: ssh stanza"
+  ansible.builtin.blockinfile:
+    path: "{{ home }}/.ssh/config.local"
+    create: true
+    mode: "0600"
+    marker: "# {mark} ansible-setup mac_access {{ mac.name }}"
+    block: |
+      Host {{ mac.name }}
+        HostName {{ mac.name }}
+        User {{ mac.user }}
+        IdentityFile ~/.ssh/id_ed25519_macs
+        IdentitiesOnly yes
+
+# On the Mac: this key, only from this machine's tailnet address.
+- name: "{{ mac.name }}: authorize the key (from= {{ mac_access_ip.stdout | trim }})"
+  delegate_to: localhost
+  ansible.builtin.lineinfile:
+    path: "{{ lookup('env', 'HOME') }}/.ssh/authorized_keys"
+    regexp: " {{ (mac_access_pub.content | b64decode).split()[1] | regex_escape }}( |$)"
+    line: >-
+      from="{{ mac_access_ip.stdout | trim }}",no-agent-forwarding,no-X11-forwarding
+      {{ (mac_access_pub.content | b64decode | trim) }}
+    create: true
+    mode: "0600"
+
+- name: "{{ mac.name }}: ssh works"
+  ansible.builtin.command: ssh -o BatchMode=yes -o ConnectTimeout=15 {{ mac.name }} true
+  changed_when: false
+
+- name: "{{ mac.name }}: Rex host"
+  environment:
+    PATH: "{{ home }}/.local/bin:/usr/local/bin:/usr/bin:/bin"
+  block:
+    - name: "{{ mac.name }}: Rex hosts"
+      ansible.builtin.command: rex hosts list
+      register: mac_rex_hosts
+      changed_when: false
+      check_mode: false
+
+    - name: "{{ mac.name }}: rex hosts add"
+      when: mac.name | lower not in (mac_rex_hosts.stdout_lines | map('split') | map('first') | map('lower') | list)
+      ansible.builtin.command: rex hosts add {{ mac.name }} ssh://{{ mac.user }}@{{ mac.name }}
+      changed_when: true
+
+    - name: "{{ mac.name }}: rex -S {{ mac.name }} whoami"
+      ansible.builtin.command: rex -S {{ mac.name }} whoami
+      changed_when: false
+      check_mode: false
