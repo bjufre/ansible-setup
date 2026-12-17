@@ -36,6 +36,25 @@
       ansible.builtin.command: gh extension install github/gh-stack
       changed_when: true
 
+# agent-browser drives the POW login (pow-auth). npm package + its browser and
+# Linux system libraries (the Playwright deps above cover most of them).
+- name: agent-browser
+  environment:
+    PATH: "{{ home }}/.bun/bin:{{ home }}/.local/share/mise/shims:{{ home }}/.local/bin:/usr/local/bin:/usr/bin:/bin"
+  block:
+    - name: agent-browser CLI
+      ansible.builtin.command: bun add -g agent-browser
+      args:
+        creates: "{{ home }}/.bun/bin/agent-browser"
+
+    - name: agent-browser browser + system deps
+      ansible.builtin.shell:
+        cmd: >-
+          sudo -n env PATH="$PATH" HOME=/root "{{ home }}/.bun/bin/agent-browser" install --with-deps
+          && "{{ home }}/.bun/bin/agent-browser" install
+          && touch "{{ home }}/.local/state/agent-browser-installed"
+        creates: "{{ home }}/.local/state/agent-browser-installed"
+
 - name: 1Password CLI
   become: true
   vars:
