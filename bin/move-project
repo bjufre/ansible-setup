@@ -295,7 +295,9 @@ if [[ $mode == verify ]]; then
   say "Non-git paths (rsync checksum dry run; no output = identical)"
   while IFS= read -r p; do
     [[ -e $ROOT/$p ]] || continue
-    out="$("${RS[@]}" -nc --delete --itemize-changes --relative "$ROOT/./$p" "$target:$ROOT/" | grep -v '^\.d' || true)"
+    # Ignored: directory timestamps (.d) and symlink permissions (.L...p, meaningless on Linux).
+    out="$("${RS[@]}" -nc --delete --itemize-changes --relative "$ROOT/./$p" "$target:$ROOT/" |
+      grep -v -e '^\.d' -e '^\.L\.\.\.p\.\.\.\.\. ' || true)"
     if [[ -z $out ]]; then note "$p identical"
     else note "$p differs:"; head -20 <<<"$out" | sed 's/^/      /'; fail=1; fi
   done < <(q '.copy[]?'; glob_files)
