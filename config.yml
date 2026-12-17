@@ -112,16 +112,22 @@ move_projects:
       - name: coursedogv3
         first: dev                                   # rebuilt first: ccsync copies its .env/.npmrc to the rest
         hook: "wt hook post-start --foreground --yes" # runs ccsync --i (worktrunk config)
+        lockfile: pnpm-lock.yaml                     # delta: reinstall where this changed
+        install: "pnpm install"
         npmrc: true                                  # dev/.npmrc: GitHub Packages token → cdog-npm
         links: { ".pi": "../.pi" }                   # repo-root symlinks
       - name: coursedog-catalog
         first: dev
-        hook: "ccsync --i"
+        # npm project (package-lock.json, npm per mise.toml): ccsync syncs config
+        # only (its --i would run pnpm), then npm installs from the lockfile.
+        hook: "ccsync && npm ci"
+        lockfile: package-lock.json
+        install: "npm ci"
     # Per-worktree files the hook overwrites from dev/ (or doesn't create): copied after it.
     worktree_files: [.env, .env.agent, packages/catalog/.env]
     # Files the first worktree needs before its hook runs.
     first_files: [.env, .npmrc, packages/catalog/.env]
-    # The hook must leave these in every worktree.
+    # After the hook, each of these must exist on the target wherever the source worktree has it.
     assert: [.pi, .env, node_modules/.modules.yaml]
     # Exists on the target once sessions run there: every copy command refuses.
     live_marker: .local/state/cutover/coursedog.live

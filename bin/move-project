@@ -166,6 +166,14 @@ copy_wt_files() { # wt_path jq-list
   return 0
 }
 
+# Run a command line in a target worktree: interactive zsh (ccsync, wt and mise
+# come from .zshrc), the whole line under mise's tools for that worktree.
+run_in_wt() { # wt command-line
+  remote WT="$1" CMD="$2" -- '
+    cd "$WT"
+    zsh -lic '\''cd "$WT" && if command -v mise >/dev/null; then mise trust . >/dev/null 2>&1; mise install && mise exec -- sh -c "$CMD"; else sh -c "$CMD"; fi'\'' </dev/null'
+}
+
 # ── Build / update one worktree on the target ────────────────────────────────
 build_worktree() { # repo_json path branch sha is_first
   local rj="$1" wt="$2" br="$3" sha="$4" first="$5" name dir pd
@@ -178,7 +186,8 @@ build_worktree() { # repo_json path branch sha is_first
   "${RS[@]}" "$pd/" "$target:.cache/move-project/$name/"
 
   # 1. worktree at the source's commit, then the uncommitted work on top
-  remote D="$dir" WT="$wt" BR="$br" SHA="$sha" PD=".cache/move-project/$name" -- '
+  remote D="$dir" WT="$wt" BR="$br" SHA="$sha" PD=".cache/move-project/$name" \
+    LOCK="$(jq -r '.lockfile // "pnpm-lock.yaml"' <<<"$rj")" -- '
     fresh=0
     if [ ! -e "$WT/.git" ]; then
       if [ "$BR" != "-" ]; then git -C "$D/.bare" worktree add -q "$WT" "$BR"
@@ -186,7 +195,7 @@ build_worktree() { # repo_json path branch sha is_first
       fresh=1
     fi
     cd "$WT"
-    lock_before="$(sha256sum pnpm-lock.yaml 2>/dev/null || true)"
+    lock_before="$(sha256sum "$LOCK" 2>/dev/null || true)"
     if [ $fresh = 0 ]; then
       # Same state as the source: its branch/commit, nothing else (never clean -x:
       # node_modules and .env stay).
@@ -198,7 +207,7 @@ build_worktree() { # repo_json path branch sha is_first
     [ -s "$HOME/$PD/staged.patch" ] && git apply --index "$HOME/$PD/staged.patch"
     [ -s "$HOME/$PD/unstaged.patch" ] && git apply "$HOME/$PD/unstaged.patch"
     [ -s "$HOME/$PD/untracked.tar" ] && tar -xf "$HOME/$PD/untracked.tar"
-    lock_after="$(sha256sum pnpm-lock.yaml 2>/dev/null || true)"
+    lock_after="$(sha256sum "$LOCK" 2>/dev/null || true)"
     echo "fresh=$fresh lockchanged=$([ "$lock_before" = "$lock_after" ] && echo 0 || echo 1)" >"$HOME/$PD/result"'
   local result fresh lock
   result="$(rsh "cat \"\$HOME/.cache/move-project/$name/result\"")"
@@ -217,16 +226,17 @@ build_worktree() { # repo_json path branch sha is_first
   local hook; hook="$(jq -r .hook <<<"$rj")"
   if ((fresh)); then
     note "$name: hook: $hook"
-    remote WT="$wt" HOOK="$hook" -- '
-      cd "$WT"
-      # Interactive zsh: ccsync, wt and mise come from .zshrc. Tools per mise.toml.
-      zsh -lic "cd \"\$WT\" && if command -v mise >/dev/null; then mise trust . >/dev/null 2>&1; mise install && mise exec -- $HOOK; else $HOOK; fi" </dev/null'
+    run_in_wt "$wt" "$hook"
   elif ((lock)); then
-    note "$name: pnpm-lock.yaml changed: pnpm install"
-    remote WT="$wt" -- 'cd "$WT"; zsh -lic "cd \"\$WT\" && if command -v mise >/dev/null; then mise exec -- pnpm install; else pnpm install; fi" </dev/null'
+    local install; install="$(jq -r '.install // "pnpm install"' <<<"$rj")"
+    note "$name: $(jq -r '.lockfile // "pnpm-lock.yaml"' <<<"$rj") changed: $install"
+    run_in_wt "$wt" "$install"
   fi
   copy_wt_files "$wt" '.worktree_files[]?'
-  remote WT="$wt" CHECKS="$(q '.assert // [] | join(" ")')" -- '
+  # Only what the source worktree has itself (catalog/dev has no .env).
+  local checks="" c
+  for c in $(q '.assert // [] | join(" ")'); do [[ -e $wt/$c || -L $wt/$c ]] && checks+="$c "; done
+  remote WT="$wt" CHECKS="$checks" -- '
     for f in $CHECKS; do [ -e "$WT/$f" ] || { echo "missing after hook: $WT/$f" >&2; exit 1; }; done'
 }
 

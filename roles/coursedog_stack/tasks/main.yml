@@ -47,11 +47,15 @@
       args:
         creates: "{{ home }}/.bun/bin/agent-browser"
 
+    # Root part: real node binary on PATH, run from / (mise shims would read
+    # this user's mise config, which root doesn't trust).
     - name: agent-browser browser + system deps
       ansible.builtin.shell:
+        chdir: /
         cmd: >-
-          sudo -n env PATH="$PATH" HOME=/root "{{ home }}/.bun/bin/agent-browser" install --with-deps
-          && "{{ home }}/.bun/bin/agent-browser" install
+          sudo -n env PATH="{{ cs_node.stdout | trim }}/bin:/usr/local/bin:/usr/bin:/bin" HOME=/root
+          "{{ home }}/.bun/bin/agent-browser" install --with-deps
+          && cd "{{ home }}" && "{{ home }}/.bun/bin/agent-browser" install
           && touch "{{ home }}/.local/state/agent-browser-installed"
         creates: "{{ home }}/.local/state/agent-browser-installed"
 
@@ -89,7 +93,14 @@
     state: directory
     mode: "0700"
 
+- name: Service account token present?
+  ansible.builtin.stat:
+    path: "{{ home }}/.local/state/op/service-account-token"
+  register: op_sa_token
+
+# Written once; after rotating it in 1Password: -e op_service_account_refresh=true
 - name: Service account token
+  when: not op_sa_token.stat.exists or op_service_account_refresh | default(false) | bool
   ansible.builtin.copy:
     dest: "{{ home }}/.local/state/op/service-account-token"
     content: >-
@@ -98,14 +109,36 @@
     mode: "0600"
   no_log: true
 
-# ~/.local/bin comes before /usr/bin on PATH (zshrc), so `op` is this wrapper:
-# the token is set for op alone, never exported into shells or agents.
+# The wrapper IS /usr/bin/op (= /bin/op on usrmerge): the packaged binary is
+# diverted to /usr/bin/op.real (kept across apt upgrades), so no PATH order
+# can skip it. The token is set for op alone, never exported into shells.
 - name: op wrapper
-  ansible.builtin.copy:
-    dest: "{{ home }}/.local/bin/op"
-    mode: "0755"
-    content: |
-      #!/bin/sh
-      # Managed by ansible-setup (roles/coursedog_stack).
-      OP_SERVICE_ACCOUNT_TOKEN="$(cat "$HOME/.local/state/op/service-account-token")" \
-        exec /usr/bin/op "$@"
+  become: true
+  block:
+    - name: Divert the packaged op to op.real
+      ansible.builtin.shell: |
+        set -e
+        dpkg-divert --list /usr/bin/op | grep -q op.real && exit 0
+        dpkg-divert --package coursedog-op-wrapper --divert /usr/bin/op.real --rename /usr/bin/op
+        echo CHANGED
+      register: op_divert
+      changed_when: "'CHANGED' in op_divert.stdout"
+
+    # op is setgid onepassword-cli; the diverted binary keeps that.
+    - name: /usr/bin/op wrapper
+      ansible.builtin.copy:
+        dest: /usr/bin/op
+        mode: "0755"
+        content: |
+          #!/bin/sh
+          # Managed by ansible-setup (roles/coursedog_stack). Real op: /usr/bin/op.real.
+          t="$HOME/.local/state/op/service-account-token"
+          if [ -r "$t" ] && [ -z "${OP_SERVICE_ACCOUNT_TOKEN:-}" ]; then
+            OP_SERVICE_ACCOUNT_TOKEN="$(cat "$t")" exec /usr/bin/op.real "$@"
+          fi
+          exec /usr/bin/op.real "$@"
+
+- name: Old per-user wrapper (superseded by /usr/bin/op)
+  ansible.builtin.file:
+    path: "{{ home }}/.local/bin/op"
+    state: absent
