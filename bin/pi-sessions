@@ -14,9 +14,14 @@
 # When the target's $HOME differs (macOS /Users/bj → Linux /home/bj), folder
 # names and each session's header line (cwd, parentSession) are rewritten so
 # pi lists them under the same projects there. Message bodies are untouched.
+#
+# Exact sessions for a cutover (same home on both sides, with Claude records,
+# transcripts, receipts and --delta/--verify): see bin/pi-sessions-exact.
+#   setup pi-sessions --manifest FILE[,FILE] [user@]host [--delta|--verify|--dry-run]
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+case "${1:-}" in --manifest | --ids) exec "$REPO/bin/pi-sessions-exact" "$@" ;; esac
 usage="usage: pi-sessions <area> ([user@]host | --dry-run)"
 area="${1:?$usage}"
 target="${2:?$usage}"

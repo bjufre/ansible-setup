@@ -1,0 +1,198 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016,SC2029 # remote commands: single-quoted parts expand on the target
+# Copy exact pi sessions (and everything a resume needs) to another machine
+# with the SAME home path, e.g. the laptop → cdog (/Users/bj on both).
+#
+#   pi-sessions --manifest FILE[,FILE…] [user@]host [--delta|--verify|--dry-run]
+#   pi-sessions --ids FILE              [user@]host [--delta|--verify|--dry-run]
+#     --manifest  JSON layout manifests (rex-crew): every "sessionFile" and
+#                 "sessionId" anywhere in them is taken
+#     --ids       one pi session id or session file path per line
+#
+# Per session: the session file, its parentSession chain, its session dir's
+# subagents/, subagent-sessions/ whose cwd is under a selected session's cwd,
+# the claude-agent record (state/claude-agent/sessions/<id>.json) and the Claude
+# transcript it points at (~/.claude/projects/*/<claudeSessionID>.jsonl + dir).
+# trust.json and mcp-project-approvals.json are merged into the target's.
+#
+# Receipts (~/.local/state/cutover/pi-sessions-<label>/receipts.tsv) hold the
+# sha256 of every file AS IT ARRIVED on the target. Every later copy first
+# checks the target still matches them: a difference means a session already
+# ran there (the rollback boundary is crossed), and it stops. No --force.
+# Refuses once the live marker exists on the target (config.yml).
+set -euo pipefail
+
+REPO="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+RSYNC=/opt/homebrew/bin/rsync
+usage="usage: pi-sessions (--manifest FILE[,FILE] | --ids FILE) [user@]host [--delta|--verify|--dry-run]"
+
+kind="${1:?$usage}" src="${2:?$usage}" target="${3:?$usage}"
+shift 3
+mode=copy
+case "${1:-}" in
+--delta) mode='delta' ;;
+--verify) mode='verify' ;;
+--dry-run) mode='dryrun' ;;
+"") ;;
+*) echo "$usage" >&2; exit 2 ;;
+esac
+
+say() { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
+note() { printf '    %s\n' "$*"; }
+die() { printf '\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
+
+[[ -x $RSYNC ]] || die "$RSYNC missing (brew install rsync)"
+AGENT="${PI_CODING_AGENT_DIR:-$HOME/.config/.pi/agent}"
+CLAUDE="${CLAUDE_PROJECTS_DIR:-$HOME/.claude/projects}"
+label="$(basename "${src%%,*}" .json)"
+STATE="$HOME/.local/state/cutover/pi-sessions-$label"
+RECEIPTS="$STATE/receipts.tsv"
+mkdir -p "$STATE"
+# Short socket path: Unix sockets max out at 104 bytes.
+SSH_OPTS=(-o BatchMode=yes -o ControlMaster=auto -o "ControlPath=/tmp/pis-%C" -o ControlPersist=120)
+rsh() { ssh "${SSH_OPTS[@]}" "$target" "$@"; }
+
+# ── Guards ───────────────────────────────────────────────────────────────────
+remote_home="$(rsh -n 'printf %s "$HOME"')"
+[[ $remote_home == "$HOME" ]] ||
+  die "$target's home is $remote_home, not $HOME: this mode copies paths unchanged (use the area mode to rewrite)"
+marker="${PI_SESSIONS_LIVE_MARKER:-$(yq -r '.pi_session_live_marker // ""' "$REPO/config.yml")}"
+if [[ -n $marker && $mode != verify && $mode != dryrun ]]; then
+  rsh -n "test ! -e \"\$HOME/$marker\"" || die "live marker ~/$marker exists on $target: sessions run there; refusing"
+fi
+
+# ── Selected sessions ────────────────────────────────────────────────────────
+header() { head -1 "$1" 2>/dev/null | jq -c . 2>/dev/null || echo '{}'; }
+by_id() { find "$AGENT/sessions" -name "*_$1.jsonl" -print -quit 2>/dev/null; }
+
+seeds=()
+if [[ $kind == --manifest ]]; then
+  IFS=, read -r -a manifests <<<"$src"
+  for m in "${manifests[@]}"; do
+    [[ -f $m ]] || die "manifest $m missing"
+    while IFS= read -r f; do seeds+=("$f"); done < <(jq -r '.. | .sessionFile? // empty' "$m")
+    while IFS= read -r id; do
+      f="$(by_id "$id")"; [[ -n $f ]] || die "$m: no session file for id $id"; seeds+=("$f")
+    done < <(jq -r '.. | .sessionId? // empty' "$m")
+  done
+elif [[ $kind == --ids ]]; then
+  [[ -f $src ]] || die "ids file $src missing"
+  while IFS= read -r l; do
+    l="${l%%#*}"; l="$(tr -d '[:space:]' <<<"$l")"; [[ -n $l ]] || continue
+    if [[ $l == /* ]]; then seeds+=("$l"); else
+      f="$(by_id "$l")"; [[ -n $f ]] || die "no session file for id $l"; seeds+=("$f")
+    fi
+  done <"$src"
+else die "$usage"; fi
+((${#seeds[@]})) || die "no sessions selected"
+
+# ── File set (absolute paths, all under $HOME) ───────────────────────────────
+files="$STATE/files.txt"; : >"$files"
+add() { [[ -f $1 ]] && printf '%s\n' "$1" >>"$files"; return 0; }
+add_dir() { [[ -d $1 ]] && find "$1" -type f ! -name '*.lease' >>"$files"; return 0; }
+add_claude() { # pi session id → record + transcript
+  local rec="$AGENT/state/claude-agent/sessions/$1.json" cid
+  [[ -f $rec ]] || return 0
+  add "$rec"
+  cid="$(jq -r '.claudeSessionID // empty' "$rec")"
+  [[ -n $cid ]] || return 0
+  for t in "$CLAUDE"/*/"$cid".jsonl; do [[ -f $t ]] && { add "$t"; add_dir "${t%.jsonl}"; }; done
+  return 0
+}
+
+cwds=()
+for s in "${seeds[@]}"; do
+  [[ -f $s ]] || die "session file $s missing"
+  # the session, then its parent chain (forks resume against their parent)
+  cur="$s" depth=0
+  while [[ -n $cur && -f $cur && $depth -lt 50 ]]; do
+    h="$(header "$cur")"
+    add "$cur"
+    add_claude "$(jq -r '.id // empty' <<<"$h")"
+    [[ $cur == "$s" ]] && cwds+=("$(jq -r '.cwd // empty' <<<"$h")")
+    cur="$(jq -r '.parentSession // empty' <<<"$h")"; depth=$((depth + 1))
+  done
+  add_dir "$(dirname "$s")/subagents"
+done
+
+# subagent-sessions/ (flat): those started under a selected session's cwd
+for f in "$AGENT"/subagent-sessions/*.jsonl; do
+  [[ -f $f ]] || continue
+  c="$(jq -r '.cwd // empty' <<<"$(header "$f")")"
+  for w in "${cwds[@]}"; do
+    if [[ -n $w && ( $c == "$w" || $c == "$w"/* ) ]]; then
+      add "$f"; add_claude "$(jq -r '.id // empty' <<<"$(header "$f")")"; break
+    fi
+  done
+done
+
+LC_ALL=C sort -u -o "$files" "$files"
+rel="$STATE/files.rel"; sed "s#^$HOME/##" "$files" >"$rel"
+n="$(wc -l <"$rel" | tr -d ' ')"
+
+# Hash a NUL-separated relative path list (stdin) inside $HOME. Same output on
+# macOS and Linux: "sha256  path", or "MISSING  path".
+HASH_LOOP='cd "$HOME" && while IFS= read -r -d "" f; do
+  if [ ! -f "$f" ]; then printf "MISSING  %s\n" "$f"
+  elif command -v sha256sum >/dev/null; then sha256sum -- "$f"
+  else shasum -a 256 -- "$f"; fi; done'
+remote_sha() { rsh "bash -c $(printf '%q' "$HASH_LOOP")"; }   # explicit bash: cdog's login shell is zsh
+local_sha() { bash -c "$HASH_LOOP"; }
+
+if [[ $mode == dryrun ]]; then
+  say "Dry run: $n files, $(tr '\n' '\0' <"$files" | xargs -0 du -ch 2>/dev/null | tail -1 | cut -f1) → $target"
+  note "sessions selected: ${#seeds[@]}"
+  awk -F/ '{print $1"/"$2"/"$3"/"$4}' "$rel" | sort | uniq -c | sed 's/^/    /'
+  exit 0
+fi
+
+if [[ $mode == verify ]]; then
+  say "Verify $n files on $target (sha256)"
+  tr '\n' '\0' <"$rel" | local_sha | LC_ALL=C sort -k2 >"$STATE/local.sha"
+  tr '\n' '\0' <"$rel" | remote_sha | LC_ALL=C sort -k2 >"$STATE/remote.sha"
+  if diff -q "$STATE/local.sha" "$STATE/remote.sha" >/dev/null; then say "VERIFIED ($n files identical)"; exit 0; fi
+  # || true: diff exits 1 when they differ (pipefail would skip the message)
+  { diff "$STATE/local.sha" "$STATE/remote.sha" || true; } | grep '^[<>]' | head -20 | sed 's/^/    /' >&2 || true
+  die "differences found"
+fi
+
+# ── Copy (first time, pre-seed reruns, delta) ────────────────────────────────
+# 1. the target must still hold exactly what we copied before
+if [[ -s $RECEIPTS ]]; then
+  cut -f2 "$RECEIPTS" | tr '\n' '\0' | remote_sha | awk '{print $2"\t"$1}' | LC_ALL=C sort >"$STATE/now.tsv"
+  awk -F'\t' '{print $2"\t"$1}' "$RECEIPTS" | LC_ALL=C sort >"$STATE/expect.tsv"
+  if ! diff -q "$STATE/expect.tsv" "$STATE/now.tsv" >/dev/null; then
+    { diff "$STATE/expect.tsv" "$STATE/now.tsv" || true; } | grep '^>' | head -10 | sed 's/^> /    changed on target: /' >&2 || true
+    die "files changed on $target since the last copy: a session ran there (rollback boundary crossed); refusing"
+  fi
+  note "target matches the receipts ($(wc -l <"$RECEIPTS" | tr -d ' ') files)"
+fi
+
+# 2. copy. Pre-seed: source sessions may still be growing (exit 24 = vanished,
+#    23 = partial: retried). Delta (frozen source): any error fails.
+say "$mode: $n files → $target"
+for try in 1 2 3; do
+  rc=0
+  "$RSYNC" -a --info=stats0 --files-from="$rel" -e "ssh ${SSH_OPTS[*]}" "$HOME/" "$target:$HOME/" || rc=$?
+  ((rc == 0)) && break
+  if [[ $mode == delta ]] || ((rc != 23 && rc != 24)); then die "rsync exit $rc"; fi
+  note "rsync exit $rc (source busy), retry $try"
+done
+
+# 3. receipts = what arrived
+tr '\n' '\0' <"$rel" | remote_sha | awk '$1 != "MISSING" {print $1"\t"$2}' >"$RECEIPTS"
+
+# 4. trust + MCP approvals: merged (local entries win), never replaced
+merge() { # file jq-filter
+  local r l out
+  r="$(rsh -n "cat \"\$HOME/${1#"$HOME"/}\" 2>/dev/null || echo '{}'")"
+  l="$(cat "$1" 2>/dev/null || echo '{}')"
+  out="$(jq -s "$2" <(printf '%s' "$r") <(printf '%s' "$l"))"
+  printf '%s\n' "$out" | rsh "f=\"\$HOME/${1#"$HOME"/}\"; mkdir -p \"\$(dirname \"\$f\")\"; cat >\"\$f.tmp\" && mv \"\$f.tmp\" \"\$f\""
+}
+merge "$AGENT/trust.json" '.[0] * .[1]'
+merge "$AGENT/mcp-project-approvals.json" \
+  '{version: (.[1].version // .[0].version // 1),
+    approvals: ((.[0].approvals // []) + (.[1].approvals // []) | group_by([.projectRoot, .serverName]) | map(last))}'
+
+say "Done: $n files; receipts in $RECEIPTS. Check with: --verify"

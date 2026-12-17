@@ -50,7 +50,8 @@ STATE="$HOME/.local/state/cutover/$project"
 mkdir -p "$STATE"
 
 # One multiplexed ssh connection for the hundreds of small calls below.
-SSH_OPTS=(-o BatchMode=yes -o ControlMaster=auto -o "ControlPath=$STATE/ssh-%C" -o ControlPersist=120)
+# Short socket path: Unix sockets max out at 104 bytes.
+SSH_OPTS=(-o BatchMode=yes -o ControlMaster=auto -o "ControlPath=/tmp/mvp-%C" -o ControlPersist=120)
 # -n: never read our stdin (callers loop over `read`).
 rsh() { ssh -n "${SSH_OPTS[@]}" "$target" "$@"; }
 # Run a bash script on the target; variables are passed as quoted assignments.

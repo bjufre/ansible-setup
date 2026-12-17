@@ -26,6 +26,22 @@ setup tinycast-export          # snapshot Tinycast settings into ~/.config/tinyc
 setup rex-export               # snapshot Rex themes/font/appearance into ~/.config/rex/app, then commit
 ```
 
+## Moving a project and its sessions (cutover)
+
+Both commands copy to a machine with the **same home path** (`cdog`: `/Users/bj`), so nothing is rewritten. Both refuse once the target's live marker exists, meaning sessions already run there.
+
+```sh
+setup move-project coursedog bj@cdog [--dry-run]   # pre-seed (source may be live)
+setup move-project coursedog bj@cdog --delta       # after the freeze: exact catch-up
+setup move-project coursedog bj@cdog --verify      # refs, stash reflog, worktrees, plain paths
+
+setup pi-sessions --manifest crew-a.json,crew-b.json bj@cdog [--dry-run|--delta|--verify]
+setup pi-sessions --ids ids.txt bj@cdog            # ids or session file paths, one per line
+```
+
+- **move-project** (`config.yml` → `move_projects`): each repo's `.bare` git store is copied 1:1, except its `worktrees/` admin folder. Every worktree is rebuilt on the target at the same path, the first one first, then the repo's hook installs dependencies natively. Uncommitted work travels as patches plus a tar. The delta removes worktrees the source no longer has, resets the rest to the source's commit, and reinstalls only where `pnpm-lock.yaml` changed.
+- **pi-sessions --manifest/--ids**: copies the exact sessions plus their parent chain, subagents, claude-agent records and Claude transcripts. `trust.json` and MCP approvals are merged. Receipts record what arrived, so a later copy stops if a session already ran on the target.
+
 ## Remote VMs (profiles)
 
 ```sh

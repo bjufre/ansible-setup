@@ -124,6 +124,9 @@ move_projects:
     # Exists on the target once sessions run there: every copy command refuses.
     live_marker: .local/state/cutover/coursedog.live
 
+# bin/pi-sessions-exact (--manifest/--ids) refuses once this exists on the target.
+pi_session_live_marker: .local/state/cutover/coursedog.live
+
 # bin/pi-sessions areas: `include` / optional `exclude` regexes on a session's
 # cwd relative to $HOME. One-time copy, e.g.:
 #   setup pi-sessions personal <user>@<new-mac>
