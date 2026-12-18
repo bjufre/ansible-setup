@@ -15,6 +15,7 @@
     # bin/setup passes mac_kind (config.yml remote_macs / mdm_macs)
     - { role: remote_mac, tags: [remote_mac], when: mac_kind | default('standard') == 'remote' }
     - { role: ssh, tags: [ssh] }
+    - { role: devbox_access, tags: [devbox_access], when: mac_kind | default('standard') == 'remote' }
     - { role: fonts, tags: [fonts] }
     - { role: autofirma, tags: [autofirma] }
     - { role: dotfiles, tags: [dotfiles] }

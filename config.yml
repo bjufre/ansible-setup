@@ -60,6 +60,11 @@ rex_hosts:
 remote_macs: [bj-macbook]
 mdm_macs: [sf-macbook]
 
+# remote_macs → these dev machines over ssh with a disk key, no 1Password
+# (roles/devbox_access): agents there run unattended.
+devbox_access_hosts:
+  - { name: cdog, user: bj }
+
 # roles/github_tokens (machines without your SSH key, e.g. cdog): 1Password API
 # Credential items in op_vault, value in the `credential` field.
 github_login: bjufre

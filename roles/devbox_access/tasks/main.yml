@@ -1,0 +1,19 @@
+# Unattended ssh/Rex from this always-on Mac to the dev machines (the reverse
+# of roles/mac_access). Nobody unlocks 1Password here, so each target gets its
+# own passphrase-less disk key, ~/.ssh/id_ed25519_<name>, with IdentityAgent
+# none, accepted on the target only from this Mac's tailnet IP.
+# Run from the Mac with 1Password unlocked: the first authorization goes
+# through the 1Password agent.
+# config.yml: devbox_access_hosts: [{ name: cdog, user: bj }]
+- name: This Mac's tailnet IPv4
+  ansible.builtin.command: /opt/homebrew/bin/tailscale ip -4
+  register: devbox_access_ip
+  changed_when: false
+  check_mode: false
+
+- name: Each dev machine
+  ansible.builtin.include_tasks: host.yml
+  loop: "{{ devbox_access_hosts }}"
+  loop_control:
+    loop_var: target
+    label: "{{ target.name }}"

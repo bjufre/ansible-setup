@@ -1,0 +1,55 @@
+- name: "{{ target.name }}: auth key"
+  ansible.builtin.command: >-
+    ssh-keygen -t ed25519 -N "" -C "{{ local_hostname }}→{{ target.name }}"
+    -f {{ home }}/.ssh/id_ed25519_{{ target.name }}
+  args:
+    creates: "{{ home }}/.ssh/id_ed25519_{{ target.name }}"
+
+- name: "{{ target.name }}: auth public key"
+  ansible.builtin.slurp:
+    src: "{{ home }}/.ssh/id_ed25519_{{ target.name }}.pub"
+  register: devbox_access_pub
+
+# Authorized over the 1Password agent, past the stanza below: on a rerun after
+# this Mac's IP changed, the disk key is refused (stale from=) and the agent
+# key still gets in to fix it.
+- name: "{{ target.name }}: ansible host (via the 1Password agent)"
+  ansible.builtin.add_host:
+    name: "devbox_access_{{ target.name }}"
+    ansible_host: "{{ target.name }}"
+    ansible_user: "{{ target.user }}"
+    ansible_ssh_common_args: >-
+      -o 'IdentityAgent="~/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock"'
+      -o IdentitiesOnly=no
+  changed_when: false
+
+- name: "{{ target.name }}: authorize the key (from= {{ devbox_access_ip.stdout | trim }})"
+  delegate_to: "devbox_access_{{ target.name }}"
+  ansible.builtin.lineinfile:
+    path: ~/.ssh/authorized_keys
+    regexp: " {{ (devbox_access_pub.content | b64decode).split()[1] | regex_escape }}( |$)"
+    line: >-
+      from="{{ devbox_access_ip.stdout | trim }}",no-agent-forwarding,no-X11-forwarding
+      {{ (devbox_access_pub.content | b64decode | trim) }}
+    create: true
+    mode: "0600"
+
+# config.local is read before the managed config, so this beats its
+# `Host *` 1Password agent.
+- name: "{{ target.name }}: ssh stanza"
+  ansible.builtin.blockinfile:
+    path: "{{ home }}/.ssh/config.local"
+    create: true
+    mode: "0600"
+    marker: "# {mark} ansible-setup devbox_access {{ target.name }}"
+    block: |
+      Host {{ target.name }}
+        HostName {{ target.name }}
+        User {{ target.user }}
+        IdentityFile ~/.ssh/id_ed25519_{{ target.name }}
+        IdentitiesOnly yes
+        IdentityAgent none
+
+- name: "{{ target.name }}: ssh works without 1Password"
+  ansible.builtin.command: ssh -o BatchMode=yes -o ConnectTimeout=15 {{ target.name }} true
+  changed_when: false
