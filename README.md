@@ -54,6 +54,11 @@ A profile switches parts of `devbox.yml` for machines that someone else administ
 - **No Docker; Node, pnpm, Go and Ruby only:** elixir and erlang are skipped through mise's `disable_tools`.
 - **No Tailscale:** Rex and SSH reach the VM over Stark's network. The profile can turn it on through Stark's Headscale (`devbox_tailscale`, `tailscale_login_server`).
 
+For `cdog` (GitHub without ssh, by design):
+- **Signing only:** cdog's key (`machine_key_kinds: [signing]`) is registered on GitHub as a signing key, never as a login key. `~/.gitconfig.local` signs with it (`gpg.ssh.program ssh-keygen`), so commits show Verified.
+- **Git over HTTPS:** `/etc/gitconfig` rewrites `git@github.com:` and `ssh://git@github.com/` to HTTPS, and `git-credential-github-route` hands out the token for the repo's owner (roles/github_tokens). Every ssh URL keeps working.
+- **So `ssh -T git@github.com` fails** with "Permission denied (publickey)", and that's expected. Registering the key for login would give cdog everything your account reaches and bypass the scoped tokens. If a tool truly needs ssh, add a deploy key for that one repo.
+
 ## pi sessions (one-time copy)
 
 ```sh
