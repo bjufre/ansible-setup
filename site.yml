@@ -16,6 +16,7 @@
     - { role: remote_mac, tags: [remote_mac], when: mac_kind | default('standard') == 'remote' }
     - { role: ssh, tags: [ssh] }
     - { role: devbox_access, tags: [devbox_access], when: mac_kind | default('standard') == 'remote' }
+    - { role: unattended_git, tags: [unattended_git], when: mac_kind | default('standard') == 'remote' }
     - { role: fonts, tags: [fonts] }
     - { role: autofirma, tags: [autofirma] }
     - { role: dotfiles, tags: [dotfiles] }

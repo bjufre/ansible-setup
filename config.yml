@@ -65,6 +65,11 @@ mdm_macs: [sf-macbook]
 devbox_access_hosts:
   - { name: cdog, user: bj }
 
+# remote_macs: clones agents push with nobody at the Mac (roles/unattended_git:
+# a write deploy key each; every commit there is signed with a disk key).
+unattended_git_repos:
+  - { name: dotfiles, repo: bjufre/.dotfiles, dir: "{{ config_dir }}" }
+
 # roles/github_tokens (machines without your SSH key, e.g. cdog): 1Password API
 # Credential items in op_vault, value in the `credential` field.
 github_login: bjufre
