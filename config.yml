@@ -65,10 +65,14 @@ mdm_macs: [sf-macbook]
 devbox_access_hosts:
   - { name: cdog, user: bj }
 
-# remote_macs: clones agents push with nobody at the Mac (roles/unattended_git:
-# a write deploy key each; every commit there is signed with a disk key).
-unattended_git_repos:
+# Git never asks 1Password (roles/git_keys): every Mac signs with a disk key.
+# remote_macs push only these clones, each with its own write deploy key;
+# your other Macs use one disk key on your account for github.com.
+git_keys_deploy_repos:
   - { name: dotfiles, repo: bjufre/.dotfiles, dir: "{{ config_dir }}" }
+  - { name: ansible-setup, repo: bjufre/ansible-setup, dir: "{{ home }}/code/ansible-setup" }
+  - { name: eagle, repo: bjufre/eagle, dir: "{{ eagle_dir }}" }
+  - { name: through-the-mist, repo: bjufre/through-the-mist, dir: "{{ obsidian_vault.dest }}" }
 
 # roles/github_tokens (machines without your SSH key, e.g. cdog): 1Password API
 # Credential items in op_vault, value in the `credential` field.

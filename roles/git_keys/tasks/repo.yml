@@ -8,7 +8,7 @@
 - name: "{{ repo.repo }}: deploy public key"
   ansible.builtin.slurp:
     src: "{{ home }}/.ssh/id_ed25519_deploy_{{ repo.name }}.pub"
-  register: unattended_deploy_pub
+  register: git_keys_deploy_pub
 
 - name: "{{ repo.repo }}: register (write access)"
   ansible.builtin.shell:
@@ -23,13 +23,13 @@
         echo ADDED
       fi
   environment:
-    PUBKEY: "{{ unattended_deploy_pub.content | b64decode | trim }}"
+    PUBKEY: "{{ git_keys_deploy_pub.content | b64decode | trim }}"
     REPO: "{{ repo.repo }}"
     TITLE: "{{ local_hostname }} agents"
-  register: unattended_deploy_gh
-  changed_when: "'ADDED' in unattended_deploy_gh.stdout"
+  register: git_keys_deploy_gh
+  changed_when: "'ADDED' in git_keys_deploy_gh.stdout"
 
-# Repo-local, so worktrees of this clone share it; the rest of ssh stays on 1Password.
+# Repo-local, so worktrees of this clone share it.
 - name: "{{ repo.repo }}: this clone pushes with the deploy key"
   community.general.git_config:
     scope: local
@@ -38,7 +38,8 @@
     value: "ssh -i {{ home }}/.ssh/id_ed25519_deploy_{{ repo.name }} -o IdentitiesOnly=yes -o IdentityAgent=none"
 
 - name: "{{ repo.repo }}: reachable without 1Password"
-  ansible.builtin.command: git -C {{ repo.dir }} ls-remote --exit-code origin HEAD
+  ansible.builtin.command:
+    argv: [git, -C, "{{ repo.dir }}", ls-remote, --exit-code, origin, HEAD]
   environment:
     SSH_AUTH_SOCK: ""
   changed_when: false

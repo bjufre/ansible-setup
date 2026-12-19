@@ -1,0 +1,22 @@
+# Adds git_keys_pub to your GitHub account as git_keys_kind (signing or
+# authentication) unless it's there. Needs gh's admin:ssh_signing_key /
+# admin:public_key scopes (bin/setup asks for them at login).
+- name: "GitHub {{ git_keys_kind }} key: {{ git_keys_title }}"
+  ansible.builtin.shell:
+    executable: /bin/bash
+    cmd: |
+      set -euo pipefail
+      endpoint=user/keys; [[ $KIND == signing ]] && endpoint=user/ssh_signing_keys
+      body="$(awk '{print $2}' <<<"$PUBKEY")"
+      if ! gh api "$endpoint" --paginate --jq '.[].key' | awk '{print $2}' | grep -qxF "$body"; then
+        tmp="$(mktemp)"; trap 'rm -f "$tmp"' EXIT
+        printf '%s\n' "$PUBKEY" >"$tmp"
+        gh ssh-key add "$tmp" --title "$TITLE" --type "$KIND" >/dev/null
+        echo ADDED
+      fi
+  environment:
+    PUBKEY: "{{ git_keys_pub }}"
+    KIND: "{{ git_keys_kind }}"
+    TITLE: "{{ git_keys_title }}"
+  register: git_keys_gh
+  changed_when: "'ADDED' in git_keys_gh.stdout"

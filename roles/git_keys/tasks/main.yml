@@ -1,0 +1,82 @@
+# Git on a Mac never asks 1Password: GitHub and commit signing use keys on
+# disk (no passphrase; FileVault protects them at rest). 1Password keeps
+# secrets, not git.
+#   - every Mac: a signing key, registered on GitHub; ~/.gitconfig.local (the
+#     dotfiles' git config includes it last) signs every commit with it.
+#   - remote_macs (agents, reachable from cdog): one write deploy key per repo
+#     in git_keys_deploy_repos, used only by that clone (core.sshCommand), so
+#     a compromised dev machine reaches those repos, not the whole account.
+#   - other Macs (yours): one key registered on your account for github.com.
+- name: Signing key
+  ansible.builtin.command: >-
+    ssh-keygen -t ed25519 -N "" -C "{{ local_hostname }} signing"
+    -f {{ home }}/.ssh/id_ed25519_signing
+  args:
+    creates: "{{ home }}/.ssh/id_ed25519_signing"
+
+- name: Signing public key
+  ansible.builtin.slurp:
+    src: "{{ home }}/.ssh/id_ed25519_signing.pub"
+  register: git_keys_signing_pub
+
+- name: Register the signing key on GitHub
+  ansible.builtin.include_tasks: register.yml
+  vars:
+    git_keys_pub: "{{ git_keys_signing_pub.content | b64decode | trim }}"
+    git_keys_kind: signing
+    git_keys_title: "{{ local_hostname }} signing"
+
+# Verifies this Mac's commits and the 1Password key's (roles/ssh wrote it).
+- name: Your 1Password public key
+  ansible.builtin.slurp:
+    src: "{{ home }}/.ssh/{{ ssh_keys[0].file }}.pub"
+  register: git_keys_op_pub
+
+- name: Local allowed signers dir
+  ansible.builtin.file:
+    path: "{{ home }}/.local/state/git"
+    state: directory
+    mode: "0755"
+
+- name: Local allowed signers
+  ansible.builtin.copy:
+    dest: "{{ home }}/.local/state/git/allowed_signers"
+    mode: "0644"
+    content: |
+      * {{ git_keys_signing_pub.content | b64decode | trim }}
+      * {{ git_keys_op_pub.content | b64decode | trim }}
+
+- name: Sign commits with the disk key (~/.gitconfig.local)
+  ansible.builtin.copy:
+    dest: "{{ home }}/.gitconfig.local"
+    mode: "0644"
+    content: |
+      # Managed by ansible-setup (roles/git_keys): sign without 1Password.
+      [user]
+      	signingkey = {{ home }}/.ssh/id_ed25519_signing.pub
+      [gpg "ssh"]
+      	program = ssh-keygen
+      	allowedSignersFile = {{ home }}/.local/state/git/allowed_signers
+
+- name: Deploy keys (remote Mac)
+  when: mac_kind | default('standard') == 'remote'
+  ansible.builtin.include_tasks: repo.yml
+  loop: "{{ git_keys_deploy_repos }}"
+  loop_control:
+    loop_var: repo
+    label: "{{ repo.repo }}"
+
+- name: Account key for github.com (your Macs)
+  when: mac_kind | default('standard') != 'remote'
+  ansible.builtin.include_tasks: account.yml
+
+- name: A commit signs without 1Password
+  ansible.builtin.shell:
+    executable: /bin/bash
+    cmd: |
+      set -euo pipefail
+      d="$(mktemp -d)"; trap 'rm -rf "$d"' EXIT
+      cd "$d"; git init -q
+      env -u SSH_AUTH_SOCK git commit -q --allow-empty -m check
+      git verify-commit HEAD 2>&1 | grep -q 'Good "git" signature'
+  changed_when: false

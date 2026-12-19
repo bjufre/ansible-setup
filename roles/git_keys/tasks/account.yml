@@ -1,0 +1,38 @@
+- name: GitHub key
+  ansible.builtin.command: >-
+    ssh-keygen -t ed25519 -N "" -C "{{ local_hostname }} github"
+    -f {{ home }}/.ssh/id_ed25519_github
+  args:
+    creates: "{{ home }}/.ssh/id_ed25519_github"
+
+- name: GitHub public key
+  ansible.builtin.slurp:
+    src: "{{ home }}/.ssh/id_ed25519_github.pub"
+  register: git_keys_github_pub
+
+- name: Register it for login
+  ansible.builtin.include_tasks: register.yml
+  vars:
+    git_keys_pub: "{{ git_keys_github_pub.content | b64decode | trim }}"
+    git_keys_kind: authentication
+    git_keys_title: "{{ local_hostname }} github"
+
+# config.local is read before the managed config, so this beats its
+# `Host *` 1Password agent for github.com.
+- name: github.com uses it, not 1Password
+  ansible.builtin.blockinfile:
+    path: "{{ home }}/.ssh/config.local"
+    create: true
+    mode: "0600"
+    marker: "# {mark} ansible-setup git_keys github.com"
+    block: |
+      Host github.com
+        IdentityFile ~/.ssh/id_ed25519_github
+        IdentitiesOnly yes
+        IdentityAgent none
+
+- name: github.com reachable without 1Password
+  ansible.builtin.shell: ssh -o BatchMode=yes -T git@github.com 2>&1 | grep -q 'successfully authenticated'
+  environment:
+    SSH_AUTH_SOCK: ""
+  changed_when: false
