@@ -96,6 +96,7 @@ By hand, once:
 2. **Screen Sharing:** System Settings → General → Sharing. After `mac-restart`, nobody is logged in: log in once over Screen Sharing (tailnet) to start the 1Password agent and dotsync.
 3. **Charge Limit 80%:** System Settings → Battery → Charging (macOS 26.4+).
 4. **HDMI dummy plug, always connected.** With the lid closed and no display at all, WindowServer stalled and was killed, which logged out the session (12-16). The plug puts the Mac in Apple's clamshell mode.
+5. **Screen lock off:** `sysadminctl -screenLock off -password -` (asks your login password). Otherwise the session locks as soon as the display turns off (lid closed), and computer use and VoiceOver can't drive it. ssh, Rex and git keep working either way. Trade-off: whoever holds the running Mac has an open session; FileVault still protects it powered off.
 
 After a crash, FileVault waits for the password at the Mac itself. Power cuts don't matter: the battery carries it.
 

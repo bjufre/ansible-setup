@@ -38,6 +38,12 @@ fi
 
 [[ "$(fdesetup status 2>/dev/null)" == *On* ]] && ok "FileVault on (restart with: setup mac-restart)" || ok "FileVault off"
 
+# Display off (lid closed) must not lock the session: computer use and
+# VoiceOver need it usable. Needs your password, so it's a manual step.
+lock="$(sysadminctl -screenLock status 2>&1 | tail -1)"
+[[ $lock == *"is off"* ]] && ok "screen lock off" ||
+  bad "screen locks when the display turns off (${lock##*] }): sysadminctl -screenLock off -password -"
+
 # Lid closed needs a display attached (dummy plug), or WindowServer can stall.
 displays="$(system_profiler SPDisplaysDataType 2>/dev/null | grep -c 'Resolution:' || true)"
 clam="$(ioreg -r -k AppleClamshellState -d 1 | grep -o '"AppleClamshellState" = [A-Za-z]*' | awk '{print $3}')"
