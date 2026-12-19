@@ -28,3 +28,13 @@
       args:
         chdir: "{{ eagle_dir }}"
         creates: "{{ home }}/.cargo/bin/eagle"
+
+    # Every run, not only the first install: registers the Claude Code plugin
+    # (marketplace path is this machine's own, in ~/.claude/plugins) and the pi
+    # package wherever they're missing; skips what's already there.
+    - name: just agents (Claude Code plugin, pi package)
+      ansible.builtin.command: just agents
+      args:
+        chdir: "{{ eagle_dir }}"
+      register: eagle_agents
+      changed_when: eagle_agents.stdout_lines | reject('search', 'already installed|not installed, skipped|worktree') | list | length > 0
