@@ -66,6 +66,7 @@ mdm_macs: [sf-macbook]
 # (roles/devbox_access): agents there run unattended.
 devbox_access_hosts:
   - { name: cdog, user: bj }
+  - { name: devbox, user: bj }   # snapshots of cdog (incus on the host)
 
 # Your client devices' own ssh keys, accepted on remote Macs and dev machines
 # only from the device's tailnet IP (roles/client_devices).

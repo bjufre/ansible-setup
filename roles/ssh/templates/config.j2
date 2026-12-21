@@ -14,7 +14,13 @@ Host {{ h.host }}
 {% endfor %}
 
 Host *
+{% if mac_kind | default('standard') == 'remote' %}
+  # Always-on Mac: nobody approves 1Password prompts here. Every host it reaches
+  # has its own disk key (config.local); anything else fails instead of waiting.
+  IdentityAgent none
+{% else %}
   IdentityAgent "~/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock"
+{% endif %}
   # Passphrases of on-disk keys (e.g. work keys in config.local) come from the
   # macOS Keychain, so non-interactive ssh (ansible) never prompts. Store one
   # once with: ssh-add --apple-use-keychain ~/.ssh/<key>

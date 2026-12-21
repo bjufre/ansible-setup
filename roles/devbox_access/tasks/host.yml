@@ -10,32 +10,7 @@
     src: "{{ home }}/.ssh/id_ed25519_{{ target.name }}.pub"
   register: devbox_access_pub
 
-# Authorized over the 1Password agent, past the stanza below: on a rerun after
-# this Mac's IP changed, the disk key is refused (stale from=) and the agent
-# key still gets in to fix it.
-- name: "{{ target.name }}: ansible host (via the 1Password agent)"
-  ansible.builtin.add_host:
-    name: "devbox_access_{{ target.name }}"
-    ansible_host: "{{ target.name }}"
-    ansible_user: "{{ target.user }}"
-    ansible_ssh_common_args: >-
-      -o 'IdentityAgent="~/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock"'
-      -o IdentitiesOnly=no
-  changed_when: false
-
-- name: "{{ target.name }}: authorize the key (from= {{ devbox_access_ip.stdout | trim }})"
-  delegate_to: "devbox_access_{{ target.name }}"
-  ansible.builtin.lineinfile:
-    path: ~/.ssh/authorized_keys
-    regexp: " {{ (devbox_access_pub.content | b64decode).split()[1] | regex_escape }}( |$)"
-    line: >-
-      from="{{ devbox_access_ip.stdout | trim }}",no-agent-forwarding,no-X11-forwarding
-      {{ (devbox_access_pub.content | b64decode | trim) }}
-    create: true
-    mode: "0600"
-
-# config.local is read before the managed config, so this beats its
-# `Host *` 1Password agent.
+# config.local is read before the managed config, so this beats its `Host *`.
 - name: "{{ target.name }}: ssh stanza"
   ansible.builtin.blockinfile:
     path: "{{ home }}/.ssh/config.local"
@@ -50,6 +25,19 @@
         IdentitiesOnly yes
         IdentityAgent none
 
-- name: "{{ target.name }}: ssh works without 1Password"
+- name: "{{ target.name }}: ssh works with the disk key"
   ansible.builtin.command: ssh -o BatchMode=yes -o ConnectTimeout=15 {{ target.name }} true
+  register: devbox_access_works
   changed_when: false
+  failed_when: false
+
+# Never asks 1Password on this Mac (nobody is at it). Authorize the key from a
+# Mac you're at, then rerun; the same applies after this Mac's tailnet IP
+# changed (stale from=).
+- name: "{{ target.name }}: key not authorized there yet"
+  when: devbox_access_works.rc != 0
+  ansible.builtin.fail:
+    msg: |-
+      {{ target.name }} refuses ~/.ssh/id_ed25519_{{ target.name }}. From sf-macbook (1Password, at your keyboard):
+        ssh {{ target.user }}@{{ target.name }} 'umask 077; mkdir -p ~/.ssh; grep -v "{{ (devbox_access_pub.content | b64decode).split()[1] }}" ~/.ssh/authorized_keys > ~/.ssh/ak.new 2>/dev/null; echo '"'"'from="{{ devbox_access_ip.stdout | trim }}",no-agent-forwarding,no-X11-forwarding {{ devbox_access_pub.content | b64decode | trim }}'"'"' >> ~/.ssh/ak.new; mv ~/.ssh/ak.new ~/.ssh/authorized_keys'
+      then rerun: setup --no-brew --tags devbox_access
