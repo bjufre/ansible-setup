@@ -13,9 +13,9 @@ eagle_gh_token_from_mac: false
 # Only these runtimes from ~/.config/mise/config.toml; the rest are skipped.
 devbox_mise_disable: [elixir, erlang]
 
-# No Tailscale: Rex and SSH already reach the VM over Stark's network.
-# To join Stark's tailnet (Headscale) later: set devbox_tailscale: true, fill
-# in their URL, and store their pre-auth key in 1Password under that name.
-devbox_tailscale: false
-# tailscale_login_server: https://<stark-headscale>
-# tailscale_authkey_item: Stark headscale auth key   # API Credential, credential field
+# On your tailnet as tag:stark-dev: the policy lets only sf-macbook and the
+# iPhone ssh in, and nothing out (Stark's admins have root here, so the node
+# is a dead end). The key is pre-approved and tagged tag:stark-dev.
+devbox_tailscale: true
+tailscale_hostname: z8                                 # MagicDNS name: ssh <you>@z8
+tailscale_authkey_item: Tailscale stark-dev auth key   # API Credential, credential field
