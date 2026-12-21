@@ -6,14 +6,14 @@ How the machines reach each other, and why. Settled 12-17 to 12-21; the decision
 
 | Machine | What it is | Runs | Reached as |
 |---|---|---|---|
-| sf-macbook | daily driver (Stark, MDM-managed, Remote Login off) | Rex app, Tailscale (App Store) as `tag:stark-laptop` | nothing reaches it |
+| sf-macbook | daily driver (Stark, MDM-managed, Remote Login off) | Rex app, Tailscale (App Store) as `tag:stark-laptop`; Rex's own node `sf-macbook-rex` as `tag:rex-remote` | the iPhone only, via `https://sf-macbook-rex` |
 | iPhone | control on the move | Rex iOS, with Rex's built-in Tailscale (`bj-iphone`) | nothing reaches it |
 | bj-macbook | always-on hub, lid closed (Rippling-managed) | Rex server, `tailscaled` as `tag:mac`, dotsync | `bj@bj-macbook` |
 | devbox | MS-A2 host, encrypted, Incus | `tailscaled` as `tag:devbox` | `devbox` |
 | cdog | Coursedog container on devbox | Rex server, `tailscaled` as `tag:devbox`, the coordinators | `bj@cdog` |
-| z8 | Stark VM | its own Rex server; no Tailscale | `ssh z8` from sf-macbook only, through Stark's jump host (Stark VPN) |
+| z8 | Stark VM | its own Rex server; no system Tailscale; Rex's own node `z8-rex` as `tag:rex-remote` | `ssh z8` from sf-macbook (Stark VPN, jump host); the iPhone via `https://z8-rex` |
 
-Every hop is ssh. No Rex Tailscale nodes (`rex server tailscale` is off everywhere) and no shared Rex home.
+Every hop is ssh where ssh can reach: bj-macbook and cdog. Two exceptions, for the iPhone only: sf-macbook accepts no ssh (Remote Login off) and z8 accepts ssh only through Stark's jump host, so their Rex servers run their own tailnet node (`rex server tailscale`), tagged `tag:rex-remote`. A tagged node has no user owner, so Rex must admit tailnet members (`--tailscale-allow-tailnet-members`), else it answers 403; the policy lets only the iPhone reach `tag:rex-remote`, on 443. No shared Rex home.
 
 ```text
 sf-macbook ──ssh──▶ bj-macbook ◀──ssh── cdog          (cdog → bj-macbook: Mac-only tasks)
@@ -21,6 +21,7 @@ sf-macbook ──ssh──▶ bj-macbook ◀──ssh── cdog          (cdog 
      ├──any port──▶ devbox, cdog                       (dev servers in the browser)
      └──ssh via z8-jump (Stark VPN)──▶ z8
 iPhone ──ssh──▶ bj-macbook, cdog
+       └─https (Rex node)──▶ sf-macbook-rex, z8-rex
 bj-macbook ──ssh──▶ cdog, devbox                       (unattended, disk key)
 ```
 
@@ -28,7 +29,8 @@ bj-macbook ──ssh──▶ cdog, devbox                       (unattended, di
 
 Lives in the admin console, not in git (it names tailnet IPs). Shape:
 
-- tags: `tag:devbox` (devbox, cdog), `tag:stark-laptop` (sf-macbook), `tag:mac` (bj-macbook)
+- tags: `tag:devbox` (devbox, cdog), `tag:stark-laptop` (sf-macbook), `tag:mac` (bj-macbook), `tag:rex-remote` (Rex-only nodes: sf-macbook-rex, z8-rex)
+- iPhone → `tag:rex-remote` tcp 443; nothing from `tag:rex-remote`
 - sf-macbook → `tag:devbox` all ports; → `tag:mac` tcp 22 and 5900
 - iPhone (`bj-iphone`, by IP) → `tag:devbox`, `tag:mac` tcp 22
 - cdog (by IP) → `tag:mac` tcp 22
@@ -80,7 +82,7 @@ The screen stays locked on bj-macbook: Rippling's profile enforces it. ssh, Rex 
 
 ## Decisions (12-17 to 12-21)
 
-- Every hop is ssh; Rex Tailscale nodes removed (bj-macbook-rex, sf-macbook-rex, z8-dev).
+- Every hop is ssh where possible; Rex Tailscale nodes removed 12-21 (bj-macbook-rex, sf-macbook-rex, z8-dev), then sf-macbook-rex and z8-rex brought back the same day as `tag:rex-remote`, iPhone-only, because ssh can't reach those two. z8's flags live in its systemd drop-in `~/.config/systemd/user/rex.service.d/tailscale.conf`; on sf-macbook the Rex app's Tailscale setting.
 - No shared Rex home; no separate macOS user for cdog-driven tasks.
 - 1Password for people, disk keys for machines; no service account on bj-macbook until an agent there needs a secret (README follow-ups).
 - z8 on the tailnet was tried and removed: it accepts ssh only through Stark's jump host, so the iPhone can't reach it either way.
