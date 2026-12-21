@@ -65,6 +65,13 @@ mdm_macs: [sf-macbook]
 devbox_access_hosts:
   - { name: cdog, user: bj }
 
+# Your client devices' own ssh keys, accepted on remote Macs and dev machines
+# only from the device's tailnet IP (roles/client_devices).
+client_devices:
+  - name: iphone                  # Rex iOS key (Settings → Remote Hosts → SSH Key)
+    from: 100.112.68.112          # bj-iphone, Rex's built-in Tailscale
+    key: ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBEvhgjxgPE/DwPrFRoo9zewT650PlADQ73K0Z/UgWrSCc1fG1heqiFwELTo9YDXhuUq1ZlrM2KX7LS8/0kMB3Z8= rex@iPhone
+
 # Git never asks 1Password (roles/git_keys): every Mac signs with a disk key.
 # remote_macs push only these clones, each with its own write deploy key;
 # your other Macs use one disk key on your account for github.com.

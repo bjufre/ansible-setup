@@ -1,0 +1,19 @@
+# Your own client devices' ssh keys (config.yml client_devices): each is
+# accepted only from that device's tailnet address. Rex iOS on the iPhone, for
+# example, makes its own key (Settings → Remote Hosts → SSH Key).
+- name: ~/.ssh exists
+  ansible.builtin.file:
+    path: "{{ home }}/.ssh"
+    state: directory
+    mode: "0700"
+
+- name: Authorize client devices
+  ansible.builtin.lineinfile:
+    path: "{{ home }}/.ssh/authorized_keys"
+    regexp: " {{ item.key.split()[1] | regex_escape }}( |$)"
+    line: 'from="{{ item.from }}",no-agent-forwarding,no-X11-forwarding {{ item.key }}'
+    create: true
+    mode: "0600"
+  loop: "{{ client_devices }}"
+  loop_control:
+    label: "{{ item.name }}"

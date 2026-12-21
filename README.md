@@ -189,3 +189,5 @@ Herdr (app and `herdr` CLI), Dia, Rex, Hex, AWS VPN Client, and Xcode (App Store
 
 - [ ] **Work setup**: move the work repos, git identity, shell helpers and VPN profiles into a role.
 - [ ] **zshrc**: remove the leftover Fig pre and post blocks.
+- [ ] **Agent secrets on bj-macbook (deferred 12-21)**: when an agent there first needs a secret, add a 1Password service account scoped to one vault (like cdog's `cdog-op-service-account`), its token in a 0600 file exported only by agent launchers. Today nothing there needs one: git uses disk keys (roles/git_keys), Coursedog secrets live on cdog. Don't hand agents the desktop app's `op`: it prompts, and nobody is at the Mac.
+- [ ] **Phone notifications (deferred 12-21)**: wait for Rex's mobile push (on its roadmap). Until then nothing pushes to the iPhone; `open-on-me` opens links on whichever Rex app owns the block (sf-macbook or iPhone). If push is needed sooner: ntfy with the topic stored in 1Password (the topic name is the secret).
