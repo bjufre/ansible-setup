@@ -40,9 +40,17 @@ fi
 
 # Display off (lid closed) must not lock the session: computer use and
 # VoiceOver need it usable. Needs your password, so it's a manual step.
+# An MDM profile (com.apple.screensaver askForPassword) wins over the local
+# setting; then it's information only (agents work over ssh/Rex while locked).
 lock="$(sysadminctl -screenLock status 2>&1 | tail -1)"
-[[ $lock == *"is off"* ]] && ok "screen lock off" ||
+managed_lock="$(defaults read "/Library/Managed Preferences/com.apple.screensaver" askForPassword 2>/dev/null)"
+if [[ $lock == *"is off"* ]]; then
+  ok "screen lock off"
+elif [[ $managed_lock == 1 ]]; then
+  echo "  info  screen lock enforced by MDM (${lock##*] }); unlock over Screen Sharing for GUI tasks"
+else
   bad "screen locks when the display turns off (${lock##*] }): sysadminctl -screenLock off -password -"
+fi
 
 # Lid closed needs a display attached (dummy plug), or WindowServer can stall.
 displays="$(system_profiler SPDisplaysDataType 2>/dev/null | grep -c 'Resolution:' || true)"
