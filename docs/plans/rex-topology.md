@@ -15,15 +15,39 @@ How the machines reach each other, and why. Settled 12-17 to 12-21; the decision
 
 Every hop is ssh where ssh can reach: bj-macbook and cdog. Two exceptions, for the iPhone only: sf-macbook accepts no ssh (Remote Login off) and z8 accepts ssh only through Stark's jump host, so their Rex servers run their own tailnet node (`rex server tailscale`), tagged `tag:rex-remote`. A tagged node has no user owner, so Rex must admit tailnet members (`--tailscale-allow-tailnet-members`), else it answers 403; the policy lets only the iPhone reach `tag:rex-remote`, on 443. No shared Rex home.
 
-```text
-sf-macbook ──ssh──▶ bj-macbook ◀──ssh── cdog          (cdog → bj-macbook: Mac-only tasks)
-     │  └─vnc:5900─▶ bj-macbook                       (Screen Sharing)
-     ├──any port──▶ devbox, cdog                       (dev servers in the browser)
-     └──ssh via z8-jump (Stark VPN)──▶ z8
-iPhone ──ssh──▶ bj-macbook, cdog
-       └─https (Rex node)──▶ sf-macbook-rex, z8-rex
-bj-macbook ──ssh──▶ cdog, devbox                       (unattended, disk key)
+Only the arrows below are allowed; everything else is blocked. devbox + cdog is one box (cdog is a container on the devbox); z8-rex is Rex's node on z8.
+
+From the iPhone:
+
+```mermaid
+flowchart LR
+  IP["iPhone"]
+  IP -- "ssh" --> BJ["bj-macbook"]
+  IP -- "ssh" --> DC["devbox + cdog"]
+  IP -- "https" --> SFR["sf-macbook-rex"]
+  IP -- "https" --> Z8R["z8-rex"]
 ```
+
+From the desk (sf-macbook) and between servers:
+
+```mermaid
+flowchart TD
+  SF["sf-macbook"]
+  SF -- "vpn ssh" --> JP["z8-jump"] --> Z8["z8"]
+  SF -- "ssh, vnc" --> BJ["bj-macbook"]
+  SF -- "any port" --> DC["devbox + cdog"]
+  BJ <-- "ssh" --> DC
+```
+
+(Two small diagrams on purpose: pi renders Mermaid in the terminal only when it fits the pane, and one diagram with every edge was 278 columns wide. Keep additions narrow: `TD` for many arrows out of one node, labels of a word or two.)
+
+### Why sf-macbook reaches the devbox on any port
+
+The policy rule `tag:stark-laptop → tag:devbox, ip: *` predates this setup and was kept on purpose (12-21): sf-macbook's browser can open what runs on cdog directly, e.g. a dev server at `http://cdog:3000`. Rex itself needs only ssh (22).
+
+Cost: anything on cdog or the devbox host that listens on all interfaces (dev servers, Docker-published ports, databases if published) is reachable from sf-macbook, a Mac Stark manages, so their agents or anything compromising it reach it too. The Biscuit status page listens on cdog's localhost only, so the rule doesn't expose it.
+
+To narrow it later: change that grant to `"ip": ["tcp:22"]` and forward ports on demand from sf-macbook (`rex -S bj@cdog forward 3000` or `ssh -L 3000:localhost:3000 bj@cdog`, then `http://localhost:3000`).
 
 ## Tailscale policy
 
