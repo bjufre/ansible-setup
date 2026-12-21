@@ -45,11 +45,13 @@ obsidian_vault:
 # tagged tag:devbox (credential field). Used for the host and every container.
 tailscale_authkey_item: Tailscale devbox auth key
 
-# Remote Rex servers every Mac adds as hosts (roles/rex_app). cdog's server is
-# installed by roles/rex_server (`setup vm cdog`).
+# Remote Rex servers ansible adds, per Mac (LocalHostName; roles/rex_app). A Mac
+# you use the Rex app on keeps its own list (Switch Host → Add Remote Host): the
+# app writes it into Rex, so setup adds nothing there, or the two lists pile up
+# as duplicates. cdog's own host (bj-macbook) comes from roles/mac_access.
 rex_hosts:
-  - { label: cdog, endpoint: "ssh://bj@cdog" }
-  - { label: bj-macbook, endpoint: "ssh://bj@bj-macbook" }   # skipped on bj-macbook itself
+  bj-macbook:   # headless: agents on it drive cdog
+    - { label: cdog, endpoint: "ssh://bj@cdog" }
 
 # Macs by role, matched on `scutil --get LocalHostName` (bin/setup).
 #   remote_macs: always-on, lid closed (roles/remote_mac), Tailscale as the

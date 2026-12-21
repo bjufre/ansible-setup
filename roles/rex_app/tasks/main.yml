@@ -49,7 +49,8 @@
         defaults import com.superlogical.rex "{{ config_dir }}/rex/app/prefs.plist"
       changed_when: true
 
-# Remote Rex servers (config.yml rex_hosts), added to this Mac's Rex home.
+# Remote Rex servers for this Mac (config.yml rex_hosts[LocalHostName]), added
+# to its Rex home; Macs not listed keep the hosts their Rex app manages.
 # Skipped while the rex CLI isn't installed yet (the app is installed by hand).
 - name: rex CLI
   ansible.builtin.command: which rex
@@ -59,7 +60,7 @@
   check_mode: false
 
 - name: Rex hosts
-  when: rex_cli.rc == 0 and rex_hosts | default([]) | length > 0
+  when: rex_cli.rc == 0
   ansible.builtin.shell:
     executable: /bin/bash
     cmd: |
@@ -70,8 +71,7 @@
   environment:
     LABEL: "{{ item.label }}"
     ENDPOINT: "{{ item.endpoint }}"
-  # A Mac doesn't add itself as a remote host.
-  loop: "{{ rex_hosts | rejectattr('label', 'equalto', local_hostname | default('')) | list }}"
+  loop: "{{ (rex_hosts | default({}))[local_hostname | default('')] | default([]) }}"
   loop_control:
     label: "{{ item.label }}"
   register: rex_hosts_add
