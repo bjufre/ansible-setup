@@ -12,6 +12,8 @@ eagle_gh_token_from_mac: false
 
 # Only these runtimes from ~/.config/mise/config.toml; the rest are skipped.
 devbox_mise_disable: [elixir, erlang]
+# Tools only this VM needs (system mise config, not the shared dotfiles).
+devbox_mise_extra: { uv: latest }
 
 # No Tailscale (tried 12-21, removed): z8 accepts ssh only through Stark's jump
 # host, so a tailnet node gave nothing (the iPhone can't reach the jump) and

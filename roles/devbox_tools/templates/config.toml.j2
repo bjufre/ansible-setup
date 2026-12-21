@@ -43,3 +43,6 @@ erlang = "27"
 {% endif %}        # for elixir 1.19-otp-27 in the user config
 bun = "latest"
 bob = "latest"
+{% for tool, version in (devbox_mise_extra | default({})).items() %}
+{{ tool | to_json }} = {{ version | to_json }}   # this machine only (profile devbox_mise_extra)
+{% endfor %}
