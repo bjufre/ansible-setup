@@ -1,0 +1,87 @@
+# Rex, Tailscale and ssh topology
+
+How the machines reach each other, and why. Settled 12-17 to 12-21; the decisions log is at the end.
+
+## Machines
+
+| Machine | What it is | Runs | Reached as |
+|---|---|---|---|
+| sf-macbook | daily driver (Stark, MDM-managed, Remote Login off) | Rex app, Tailscale (App Store) as `tag:stark-laptop` | nothing reaches it |
+| iPhone | control on the move | Rex iOS, with Rex's built-in Tailscale (`bj-iphone`) | nothing reaches it |
+| bj-macbook | always-on hub, lid closed (Rippling-managed) | Rex server, `tailscaled` as `tag:mac`, dotsync | `bj@bj-macbook` |
+| devbox | MS-A2 host, encrypted, Incus | `tailscaled` as `tag:devbox` | `devbox` |
+| cdog | Coursedog container on devbox | Rex server, `tailscaled` as `tag:devbox`, the coordinators | `bj@cdog` |
+| z8 | Stark VM | its own Rex server; no Tailscale | `ssh z8` from sf-macbook only, through Stark's jump host (Stark VPN) |
+
+Every hop is ssh. No Rex Tailscale nodes (`rex server tailscale` is off everywhere) and no shared Rex home.
+
+```text
+sf-macbook ──ssh──▶ bj-macbook ◀──ssh── cdog          (cdog → bj-macbook: Mac-only tasks)
+     │  └─vnc:5900─▶ bj-macbook                       (Screen Sharing)
+     ├──any port──▶ devbox, cdog                       (dev servers in the browser)
+     └──ssh via z8-jump (Stark VPN)──▶ z8
+iPhone ──ssh──▶ bj-macbook, cdog
+bj-macbook ──ssh──▶ cdog, devbox                       (unattended, disk key)
+```
+
+## Tailscale policy
+
+Lives in the admin console, not in git (it names tailnet IPs). Shape:
+
+- tags: `tag:devbox` (devbox, cdog), `tag:stark-laptop` (sf-macbook), `tag:mac` (bj-macbook)
+- sf-macbook → `tag:devbox` all ports; → `tag:mac` tcp 22 and 5900
+- iPhone (`bj-iphone`, by IP) → `tag:devbox`, `tag:mac` tcp 22
+- cdog (by IP) → `tag:mac` tcp 22
+- `tag:mac` → `tag:devbox` tcp 22
+- nothing from the devbox host; nothing to sf-macbook or the iPhone
+- tests in the policy assert each of these and their denials
+
+Stage A (applied 12-21) still has the old "your devices reach everything" rule; stage B removes it and the IP-based rules. Untagged devices reach nothing under B: add a rule before joining a new one.
+
+## Keys: nothing asks 1Password in an unattended hop
+
+| From → to | Key | Role |
+|---|---|---|
+| bj-macbook → cdog | `~/.ssh/id_ed25519_cdog`, `IdentityAgent none`, accepted only from bj-macbook's tailnet IP | `devbox_access` |
+| cdog → bj-macbook | `~/.ssh/id_ed25519_macs`, accepted only from cdog's tailnet IP | `mac_access` |
+| iPhone → bj-macbook, cdog | Rex iOS key, accepted only from the iPhone's tailnet IP | `client_devices` |
+| Macs → GitHub | disk keys: signing key on every Mac; bj-macbook pushes listed clones with write deploy keys, other Macs with an account key | `git_keys` |
+| cdog → GitHub | HTTPS with per-owner tokens; its key signs only (ssh to github.com is refused by design) | `machine_key`, `github_tokens` |
+| sf-macbook → bj-macbook, cdog | 1Password agent (you're at the keyboard) | `ssh` |
+| sf-macbook → z8 | `~/.ssh/id_z8` (passphrase in the Keychain), via `z8-jump` | by hand, `~/.ssh/config.local` |
+
+## Rex hosts
+
+| Machine | Hosts | Kept by |
+|---|---|---|
+| sf-macbook | `bj@bj-macbook`, `bj@cdog`, `z8` | the Rex app (Switch Host → Add Remote Host) |
+| bj-macbook | `cdog` | `rex_app` (`config.yml rex_hosts`) |
+| cdog | `bj-macbook` | `mac_access` |
+
+Don't add hosts by hand on a Mac ansible manages, and don't list app-managed Macs in `rex_hosts`: the two lists pile up as duplicates.
+
+`rex open` follows the block's owner (the app that created it), so URLs open on the device you're using. Blocks an agent creates have no owner.
+
+## Performance
+
+At home every path is direct (LAN, single-digit ms). Away from home everything to bj-macbook and cdog goes through Tailscale's DERP relay (Madrid): the home line sits behind the ISP's carrier-grade NAT and the router maps ports per destination, so NAT traversal fails. Fine from the phone; heavy from a Mac's full-size Rex window. Kept as is (12-21). Fixes if needed: allow inbound UDP 41641 over IPv6 on the router, a peer relay on a small cloud VM, or a public IPv4 from the ISP.
+
+## Reboots of bj-macbook
+
+FileVault is on and auto-login is impossible with it. `setup mac-restart` unlocks the disk once, but nobody is logged in afterwards, so the Rex server and dotsync (per-user launch agents) wait for a login. `rex server install` doesn't support macOS.
+
+After a reboot:
+
+1. sf-macbook: Screen Sharing → `vnc://bj-macbook`, log in.
+2. sf-macbook, Rex app → Switch Host → `bj@bj-macbook`, a shell, then reopen the pi sessions:
+   `rex-crew up ~/.local/state/rex-crew/bj-macbook-<session>.json` for each manifest there. Keep those manifests current when you start or retire long-lived sessions on bj-macbook.
+
+The screen stays locked on bj-macbook: Rippling's profile enforces it. ssh, Rex and git work while locked; unlock over Screen Sharing for GUI tasks.
+
+## Decisions (12-17 to 12-21)
+
+- Every hop is ssh; Rex Tailscale nodes removed (bj-macbook-rex, sf-macbook-rex, z8-dev).
+- No shared Rex home; no separate macOS user for cdog-driven tasks.
+- 1Password for people, disk keys for machines; no service account on bj-macbook until an agent there needs a secret (README follow-ups).
+- z8 on the tailnet was tried and removed: it accepts ssh only through Stark's jump host, so the iPhone can't reach it either way.
+- Phone push waits for Rex's mobile notifications.

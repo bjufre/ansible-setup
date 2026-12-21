@@ -72,7 +72,7 @@ Areas are `include`/`exclude` regexes on each session's working directory, in `c
 
 ## Remote Mac (lid closed, always on)
 
-Macs listed in `config.yml` under `remote_macs` (today `bj-macbook`) get `roles/remote_mac`: `setup` asks for sudo there. The plan is in `docs/plans/remote-mac.md`.
+Macs listed in `config.yml` under `remote_macs` (today `bj-macbook`) get `roles/remote_mac`: `setup` asks for sudo there. The plan is in `docs/plans/remote-mac.md`; how every machine reaches every other (Tailscale policy, keys, Rex hosts) is in `docs/plans/rex-topology.md`.
 
 What the role does:
 - **Lid closed:** sleep is disabled only while on AC; a LaunchDaemon checks the power source every minute.
@@ -93,7 +93,7 @@ By hand, once:
    3. In the admin console, delete the old node.
    4. `setup --no-brew --tags remote_mac`, then `sudo tailscale up --hostname=bj-macbook` and approve in the browser.
    5. The new node has a new 100.x address. Update any ACL that names the old address.
-2. **Screen Sharing:** System Settings → General → Sharing. After `mac-restart`, nobody is logged in: log in once over Screen Sharing (tailnet) to start the 1Password agent and dotsync.
+2. **Screen Sharing:** System Settings → General → Sharing. After `mac-restart`, nobody is logged in: from sf-macbook open `vnc://bj-macbook` (the Tailscale policy allows port 5900 from it), log in, then reopen the pi sessions with `rex-crew up` (see `docs/plans/rex-topology.md`, Reboots).
 3. **Charge Limit 80%:** System Settings → Battery → Charging (macOS 26.4+).
 4. **HDMI dummy plug, always connected.** With the lid closed and no display at all, WindowServer stalled and was killed, which logged out the session (12-16). The plug puts the Mac in Apple's clamshell mode.
 5. **Screen lock off:** `sysadminctl -screenLock off -password -` (asks your login password). Otherwise the session locks as soon as the display turns off (lid closed), and computer use and VoiceOver can't drive it. ssh, Rex and git keep working either way. Trade-off: whoever holds the running Mac has an open session; FileVault still protects it powered off. **bj-macbook is MDM-managed (Rippling):** its screensaver profile re-enables the lock, so there it stays locked; unlock over Screen Sharing for GUI tasks. `remote-mac check` reports it as info.
@@ -167,7 +167,7 @@ Each `devbox.yml` run first takes an Incus snapshot of the container (`ansible-<
 | tinycast | Applies the `~/.config/tinycast` snapshot (hotkeys, features, bindings) whenever it differs, quitting and reopening Tinycast. Quicklinks are copied the first time only. Change settings, then `setup tinycast-export` and commit, or the next `setup` reverts them. The macos role turns off Spotlight's ⌘Space so the palette can use it. |
 | rex_app | Links Rex's `Shortcuts` folder to `~/.config/rex/app/shortcuts`. On a Mac without Rex themes yet, imports `~/.config/rex/app/prefs.plist`. `init.lua`, `nvim.lua` and `themes/` come with the dotfiles. |
 | eagle | rustup, then `just setup` (with the Mac's gh token) and `just install`, so `~/.cargo/bin/eagle` exists on every pi host |
-| dotsync | Runs `~/.config/dotsync/dotsync install` **last**: launchd on the Mac, a systemd user timer plus linger on Linux. It auto-pulls `~/.config` and eagle every 2 minutes. |
+| dotsync | Runs `~/.config/dotsync/dotsync install` **last**: launchd on the Mac, a systemd user timer plus linger on Linux. It auto-pulls `~/.config` and eagle every 2 minutes, links `~/.agents` → `~/.config/agents` (skills shared by pi and Claude Code) and `~/.claude/{settings.json,CLAUDE.md,agents}` plus each shared skill into `~/.claude`. A repo with uncommitted edits to files origin changed is skipped until fixed (`dotsync status`, `dotsync clear <repo>`). |
 
 All personal values (1Password items, repos, symlinks) are in `config.yml`.
 
