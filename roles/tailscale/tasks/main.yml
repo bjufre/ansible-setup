@@ -20,10 +20,22 @@
     tailscale_status.rc != 0
     or (tailscale_status.stdout | from_json).BackendState != 'Running'
   become: true
+  # --reset: a node that was joined by hand before (other flags) would make
+  # `tailscale up` refuse until every earlier flag is repeated.
   ansible.builtin.command: >-
-    tailscale up --hostname={{ tailscale_hostname }}
+    tailscale up --reset --hostname={{ tailscale_hostname }}
     {{ '--login-server=' ~ tailscale_login_server if tailscale_login_server | default('') else '' }}
     --authkey={{ lookup('ansible.builtin.pipe',
     'op read "op://' ~ op_vault ~ '/' ~ tailscale_authkey_item ~ '/credential"') }}
+  register: tailscale_up
   changed_when: true
-  no_log: true
+  failed_when: false
+  no_log: true   # the command line holds the auth key
+
+# tailscale's own error text never contains the key; show it.
+- name: Joined the tailnet
+  when: tailscale_up is not skipped
+  ansible.builtin.assert:
+    that: tailscale_up.rc == 0
+    fail_msg: "tailscale up failed: {{ tailscale_up.stderr | default('') }}"
+    quiet: true
