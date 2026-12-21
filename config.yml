@@ -173,7 +173,7 @@ pi_session_areas:
     exclude: *coursedog
 
 # Dock, left to right. Enforced on every `setup`: pin apps here, not by hand.
-# Apps that aren't installed yet (Rex, Herdr) are skipped until they are.
+# Apps that aren't installed yet (e.g. Rex) are skipped until they are.
 dock_apps:
   - /Applications/Safari.app
   - /Applications/Arc.app
@@ -185,7 +185,6 @@ dock_apps:
   - /Applications/Spotify.app
   - /Applications/Ghostty.app
   - /Applications/Rex.app
-  - /Applications/Herdr.app
   - /Applications/Notion.app
   - /Applications/Claude.app
   - /Applications/ChatGPT.app

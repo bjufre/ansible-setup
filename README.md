@@ -184,7 +184,7 @@ All personal values (1Password items, repos, symlinks) are in `config.yml`.
 
 ## Install by hand
 
-Herdr (app and `herdr` CLI), Dia, Rex, Hex, AWS VPN Client, and Xcode (App Store or `xcodes`) if you need it. Rippling and SentinelOne are not needed: the company's device management installs its own agents.
+Dia, Rex, Hex, AWS VPN Client, and Xcode (App Store or `xcodes`) if you need it. Rippling and SentinelOne are not needed: the company's device management installs its own agents.
 
 ## Follow-ups
 
