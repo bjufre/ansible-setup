@@ -24,7 +24,3 @@ pi_version: latest
 devbox_mac_hosts:
   - { name: bj-macbook, user: bj }
 
-# ~/.config follows the cutover branch on cdog only (dotsync then pulls it).
-# Until the branch exists on GitHub, the clone stays on main and says so.
-dotfiles:
-  - { repo: "git@github.com:bjufre/.dotfiles.git", dest: "{{ config_dir }}", branch: rex-cutover }
