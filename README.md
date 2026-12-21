@@ -74,6 +74,8 @@ Areas are `include`/`exclude` regexes on each session's working directory, in `c
 
 Macs listed in `config.yml` under `remote_macs` (today `bj-macbook`) get `roles/remote_mac`: `setup` asks for sudo there. The plan is in `docs/plans/remote-mac.md`; how every machine reaches every other (Tailscale policy, keys, Rex hosts) is in `docs/plans/rex-topology.md`.
 
+Nothing on a remote Mac ever asks 1Password (nobody approves prompts there): ssh uses only disk keys (`Host *` has `IdentityAgent none`), git signs and pushes with disk and deploy keys, `setup` skips the 1Password check and the `fonts`/`autofirma` roles, and reads public keys from `~/.ssh`. A full `setup` there asks only for sudo. New ssh targets get a disk key through `devbox_access`, which prints the authorize command to run from sf-macbook.
+
 What the role does:
 - **Lid closed:** sleep is disabled only while on AC; a LaunchDaemon checks the power source every minute.
 - **Idle on AC:** never sleeps; the display turns off after 10 minutes.

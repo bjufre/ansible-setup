@@ -6,8 +6,18 @@
     state: directory
     mode: "0700"
 
-- name: Read public keys from 1Password
-  ansible.builtin.command: op read "op://{{ op_vault }}/{{ item.item }}/public key"
+# A public key already on disk is used as is, so reruns never touch 1Password
+# (remote Macs: nobody approves its prompts). Only a missing one is read.
+- name: Read public keys (disk, else 1Password)
+  ansible.builtin.shell:
+    executable: /bin/bash
+    cmd: |
+      set -euo pipefail
+      f="{{ home }}/.ssh/{{ item.file }}.pub"
+      if [[ -s $f ]]; then cat "$f"
+      elif [[ "{{ mac_kind | default('standard') }}" == remote ]]; then
+        echo "$f missing: copy it from another Mac (never read 1Password here)" >&2; exit 1
+      else op read "op://{{ op_vault }}/{{ item.item }}/public key"; fi
   loop: "{{ ssh_keys }}"
   loop_control:
     label: "{{ item.item }}"

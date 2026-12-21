@@ -17,8 +17,10 @@
     - { role: ssh, tags: [ssh] }
     - { role: devbox_access, tags: [devbox_access], when: mac_kind | default('standard') == 'remote' }
     - { role: client_devices, tags: [client_devices], when: mac_kind | default('standard') == 'remote' }
-    - { role: fonts, tags: [fonts] }
-    - { role: autofirma, tags: [autofirma] }
+    # Remote Macs: never ask 1Password (nobody at the keyboard); these two only
+    # read documents from it and matter only on a Mac you use.
+    - { role: fonts, tags: [fonts], when: mac_kind | default('standard') != 'remote' }
+    - { role: autofirma, tags: [autofirma], when: mac_kind | default('standard') != 'remote' }
     - { role: dotfiles, tags: [dotfiles] }
     - { role: git_keys, tags: [git_keys] }   # after ssh (github.pub); deploy keys need the clones
     - { role: runtimes, tags: [runtimes] }

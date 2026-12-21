@@ -138,8 +138,10 @@ if (( run_brew )); then
   fi
 fi
 
-# Everything after this reads secrets and SSH keys from 1Password.
-until op vault list >/dev/null 2>&1 && [[ -S "$OP_AGENT_SOCK" ]]; do
+# Everything after this reads secrets and SSH keys from 1Password, except on a
+# remote Mac: there nothing may ask it (roles skip or read from disk), and even
+# `op vault list` would prompt.
+until [[ $MAC_KIND == remote ]] || { op vault list >/dev/null 2>&1 && [[ -S "$OP_AGENT_SOCK" ]]; }; do
   say "1Password is not ready"
   cat <<'EOF'
   1. Open 1Password and sign in
