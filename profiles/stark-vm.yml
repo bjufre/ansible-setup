@@ -13,9 +13,9 @@ eagle_gh_token_from_mac: false
 # Only these runtimes from ~/.config/mise/config.toml; the rest are skipped.
 devbox_mise_disable: [elixir, erlang]
 
-# On your tailnet as tag:stark-dev: the policy lets only sf-macbook and the
-# iPhone ssh in, and nothing out (Stark's admins have root here, so the node
-# is a dead end). The key is pre-approved and tagged tag:stark-dev.
-devbox_tailscale: true
-tailscale_hostname: z8                                 # MagicDNS name: ssh <you>@z8
-tailscale_authkey_item: Tailscale stark-dev auth key   # API Credential, credential field
+# No Tailscale (tried 12-21, removed): z8 accepts ssh only through Stark's jump
+# host, so a tailnet node gave nothing (the iPhone can't reach the jump) and
+# put a Stark-administered VM on your tailnet. Reach it from sf-macbook as
+# `ssh z8` (ProxyJump z8-jump, on Stark's VPN). To retry: devbox_tailscale: true,
+# tailscale_hostname: z8, tailscale_authkey_item: a tag:stark-dev key.
+devbox_tailscale: false

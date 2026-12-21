@@ -31,7 +31,7 @@
       tags: [always]
   roles:
     - { role: devbox_base, tags: [base] }
-    - { role: client_devices, tags: [client_devices] }
+    - { role: client_devices, tags: [client_devices], when: devbox_tailscale }   # their keys need the tailnet
     - { role: machine_key, tags: [key], when: devbox_machine_key }
     - { role: github_tokens, tags: [github], when: devbox_github_tokens }   # before any clone
     - { role: dotfiles, tags: [dotfiles] }
