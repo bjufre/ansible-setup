@@ -29,9 +29,25 @@
         chdir: "{{ eagle_dir }}"
         creates: "{{ home }}/.cargo/bin/eagle"
 
-    # Every run, not only the first install: registers the Claude Code plugin
-    # (marketplace path is this machine's own, in ~/.claude/plugins) and the pi
-    # package wherever they're missing; skips what's already there.
+    # The dotfiles' Claude settings (linked as ~/.claude/settings.json) declare
+    # the eagle marketplace at ~/code/eagle/…; Claude resolves `~` per machine.
+    # Adding it from settings leaves the shared file untouched, where eagle's
+    # own install-claude (`marketplace add <absolute path>`) would rewrite it.
+    - name: Claude Code plugin from the shared settings
+      ansible.builtin.shell:
+        executable: /bin/bash
+        cmd: |
+          set -euo pipefail
+          command -v claude >/dev/null || { echo "claude: not installed"; exit 0; }
+          claude plugin list 2>/dev/null | grep -q 'eagle@eagle' && exit 0
+          CLAUDE_CODE_SYNC_PLUGIN_INSTALL=1 claude --setting-sources user -p /usage >/dev/null
+          claude plugin install eagle@eagle >/dev/null
+          echo INSTALLED
+      register: eagle_claude
+      changed_when: "'INSTALLED' in eagle_claude.stdout"
+
+    # Every run, not only the first install: registers the pi package (and the
+    # Claude plugin if the step above couldn't) wherever missing.
     - name: just agents (Claude Code plugin, pi package)
       ansible.builtin.command: just agents
       args:
