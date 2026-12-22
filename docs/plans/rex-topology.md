@@ -11,9 +11,9 @@ How the machines reach each other, and why. Settled 12-17 to 12-21; the decision
 | bj-macbook | always-on hub, lid closed (Rippling-managed) | Rex server, `tailscaled` as `tag:mac`, dotsync | `bj@bj-macbook` |
 | devbox | MS-A2 host, encrypted, Incus | `tailscaled` as `tag:devbox` | `devbox` |
 | cdog | Coursedog container on devbox | Rex server, `tailscaled` as `tag:devbox`, the coordinators | `bj@cdog` |
-| z8 | Stark VM | its own Rex server; no system Tailscale; Rex's own node `z8-rex` as `tag:rex-remote` | `ssh z8` from sf-macbook (Stark VPN, jump host); the iPhone via `https://z8-rex` |
+| z8 | Stark VM | its own Rex server; no system Tailscale; Rex's own node `z8-rex` as `tag:rex-remote` | Rex from sf-macbook and the iPhone via `https://z8-rex` (no VPN); plain `ssh z8` from sf-macbook needs the Stark VPN and jump host |
 
-Every hop is ssh where ssh can reach: bj-macbook and cdog. Two exceptions, for the iPhone only: sf-macbook accepts no ssh (Remote Login off) and z8 accepts ssh only through Stark's jump host, so their Rex servers run their own tailnet node (`rex server tailscale`), tagged `tag:rex-remote`. A tagged node has no user owner, so Rex must admit tailnet members (`--tailscale-allow-tailnet-members`), else it answers 403; the policy lets only the iPhone reach `tag:rex-remote`, on 443. No shared Rex home.
+Every hop is ssh where ssh can reach: bj-macbook and cdog. Two exceptions: sf-macbook accepts no ssh (Remote Login off) and z8 accepts ssh only through Stark's jump host, so their Rex servers run their own tailnet node (`rex server tailscale`), tagged `tag:rex-remote`. A tagged node has no user owner, so Rex must admit tailnet members (`--tailscale-allow-tailnet-members`), else it answers 403; the policy lets only the iPhone and sf-macbook reach `tag:rex-remote`, on 443. No shared Rex home.
 
 Only the arrows below are allowed; everything else is blocked. devbox + cdog is one box (cdog is a container on the devbox); z8-rex is Rex's node on z8.
 
@@ -33,6 +33,7 @@ From the desk (sf-macbook) and between servers:
 ```mermaid
 flowchart TD
   SF["sf-macbook"]
+  SF -- "https" --> Z8R["z8-rex"]
   SF -- "vpn ssh" --> JP["z8-jump"] --> Z8["z8"]
   SF -- "ssh, vnc" --> BJ["bj-macbook"]
   SF -- "any port" --> DC["devbox + cdog"]
@@ -54,7 +55,7 @@ To narrow it later: change that grant to `"ip": ["tcp:22"]` and forward ports on
 Lives in the admin console, not in git (it names tailnet IPs). Shape:
 
 - tags: `tag:devbox` (devbox, cdog), `tag:stark-laptop` (sf-macbook), `tag:mac` (bj-macbook), `tag:rex-remote` (Rex-only nodes: sf-macbook-rex, z8-rex)
-- iPhone → `tag:rex-remote` tcp 443; nothing from `tag:rex-remote`
+- iPhone, sf-macbook → `tag:rex-remote` tcp 443; nothing from `tag:rex-remote`
 - sf-macbook → `tag:devbox` all ports; → `tag:mac` tcp 22 and 5900
 - iPhone (`bj-iphone`, by IP) → `tag:devbox`, `tag:mac` tcp 22
 - cdog (by IP) → `tag:mac` tcp 22
@@ -90,7 +91,11 @@ Don't add hosts by hand on a Mac ansible manages, and don't list app-managed Mac
 
 ## Performance
 
-At home every path is direct (LAN, single-digit ms). Away from home everything to bj-macbook and cdog goes through Tailscale's DERP relay (Madrid): the home line sits behind the ISP's carrier-grade NAT and the router maps ports per destination, so NAT traversal fails. Fine from the phone; heavy from a Mac's full-size Rex window. Kept as is (12-21). Fixes if needed: allow inbound UDP 41641 over IPv6 on the router, a peer relay on a small cloud VM, or a public IPv4 from the ISP.
+**Keep the Stark VPN off on sf-macbook** except for Stark pages, docs and plain `ssh z8`. With it on (12-22), paths to bj-macbook and cdog went through the relay with spikes near 500 ms; with it off, bj-macbook was direct at about 10 ms.
+
+**Two networks at home:** the TP-Link units run their own network behind the router's. cdog is a container behind the devbox's address on the router's network, so when sf-macbook is on the TP-Link network neither side advertises an address the other can reach, and they fall back to the relay (30-40 ms, 12-22). bj-macbook and the devbox itself aren't affected. Fix: TP-Link units in access point mode (one network).
+
+Otherwise, at home every path is direct (LAN, single-digit ms). Away from home everything to bj-macbook and cdog goes through Tailscale's DERP relay (Madrid): the home line sits behind the ISP's carrier-grade NAT and the router maps ports per destination, so NAT traversal fails. Fine from the phone; heavy from a Mac's full-size Rex window. Kept as is (12-21). Fixes if needed: allow inbound UDP 41641 over IPv6 on the router, a peer relay on a small cloud VM, or a public IPv4 from the ISP.
 
 ## Reboots of bj-macbook
 
@@ -106,7 +111,7 @@ The screen stays locked on bj-macbook: Rippling's profile enforces it. ssh, Rex 
 
 ## Decisions (12-17 to 12-21)
 
-- Every hop is ssh where possible; Rex Tailscale nodes removed 12-21 (bj-macbook-rex, sf-macbook-rex, z8-dev), then sf-macbook-rex and z8-rex brought back the same day as `tag:rex-remote`, iPhone-only, because ssh can't reach those two. z8's flags live in its systemd drop-in `~/.config/systemd/user/rex.service.d/tailscale.conf`; on sf-macbook the Rex app's Tailscale setting.
+- Every hop is ssh where possible; Rex Tailscale nodes removed 12-21 (bj-macbook-rex, sf-macbook-rex, z8-dev), then sf-macbook-rex and z8-rex brought back the same day as `tag:rex-remote`, iPhone-only, because ssh can't reach those two. sf-macbook was allowed too on 12-22, so z8 works without the VPN. z8's flags live in its systemd drop-in `~/.config/systemd/user/rex.service.d/tailscale.conf`; on sf-macbook the Rex app's Tailscale setting.
 - No shared Rex home; no separate macOS user for cdog-driven tasks.
 - 1Password for people, disk keys for machines; no service account on bj-macbook until an agent there needs a secret (README follow-ups).
 - z8 on the tailnet was tried and removed: it accepts ssh only through Stark's jump host, so the iPhone can't reach it either way.
