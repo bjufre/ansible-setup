@@ -57,7 +57,8 @@ A profile switches parts of `devbox.yml` for machines that someone else administ
 For `cdog` (GitHub without ssh, by design):
 - **Signing only:** cdog's key (`machine_key_kinds: [signing]`) is registered on GitHub as a signing key, never as a login key. `~/.gitconfig.local` signs with it (`gpg.ssh.program ssh-keygen`), so commits show Verified.
 - **Git over HTTPS:** `/etc/gitconfig` rewrites `git@github.com:` and `ssh://git@github.com/` to HTTPS, and `git-credential-github-route` hands out the token for the repo's owner (roles/github_tokens). Every ssh URL keeps working.
-- **So `ssh -T git@github.com` fails** with "Permission denied (publickey)", and that's expected. Registering the key for login would give cdog everything your account reaches and bypass the scoped tokens. If a tool truly needs ssh, add a deploy key for that one repo.
+- **So `ssh -T git@github.com` fails** with "Permission denied (publickey)", and that's expected. Registering the key for login would add a second account-wide credential. If a tool truly needs ssh, add a deploy key for that one repo.
+- **The Coursedog token is a classic one** (`cdog-classic-token`, since 12-22): GitHub offers no Checks permission for fine-grained tokens, so `gh pr checks` failed. Unlike them it's account-wide: git only uses it for `coursedog/*`, but `gh` on cdog can reach every repo you can, the dotfiles included. Go back to a fine-grained token if GitHub adds that permission.
 
 ## pi sessions (one-time copy)
 

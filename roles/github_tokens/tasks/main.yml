@@ -1,6 +1,10 @@
-# GitHub access for a machine without your SSH key (cdog): fine-grained tokens
-# routed per repo owner. No account-wide credential lives on the machine.
-#   coursedog/*  → github_token_items.coursedog  (fine-grained, RW on the work repos)
+# GitHub access for a machine without your SSH key (cdog): tokens routed per
+# repo owner.
+#   coursedog/*  → github_token_items.coursedog  (classic, since 12-22: GitHub has
+#                  no Checks permission for fine-grained tokens, so `gh pr checks`
+#                  failed. It is account-wide: the routing keeps git from using it
+#                  outside coursedog/*, but gh and anything reading the file reach
+#                  every repo you can.)
 #   bjufre/*     → github_token_items.personal   (fine-grained, read-only)
 #   anything else → no credential (public clones stay anonymous)
 #   npm (GitHub Packages) → github_token_items.npm  (classic, read:packages), via .npmrc
