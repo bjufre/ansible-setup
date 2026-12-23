@@ -1,0 +1,32 @@
+# Rex over a lossy, relayed link (away from home everything goes through
+# Tailscale's DERP relay). Measured on cdog 12-23 from the Stark office: about
+# 22 Mbit/s under load, against 7-8 with the defaults the day before.
+#   bbr                       doesn't slow down at every lost packet
+#   slow_start_after_idle 0   screen redraws after a pause start at full speed
+#   notsent_lowat             less stale screen data queued ahead of new data
+# A container can't load kernel modules, so its host needs tcp_bbr. On the
+# devbox host, once: echo tcp_bbr | sudo tee /etc/modules-load.d/bbr.conf
+- name: BBR available (tcp_bbr loaded on the host)
+  ansible.builtin.command: sysctl -n net.ipv4.tcp_available_congestion_control
+  register: remote_tcp_available
+  changed_when: false
+  check_mode: false
+  failed_when: "'bbr' not in remote_tcp_available.stdout.split()"
+
+- name: TCP settings
+  become: true
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/60-remote-tcp.conf
+    mode: "0644"
+    content: |
+      # Managed by ansible-setup (roles/remote_tcp).
+      net.ipv4.tcp_congestion_control = bbr
+      net.ipv4.tcp_slow_start_after_idle = 0
+      net.ipv4.tcp_notsent_lowat = 131072
+  register: remote_tcp_conf
+
+- name: Apply
+  become: true
+  when: remote_tcp_conf is changed
+  ansible.builtin.command: sysctl -p /etc/sysctl.d/60-remote-tcp.conf
+  changed_when: true

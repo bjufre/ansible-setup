@@ -15,6 +15,7 @@ eagle_gh_token_from_mac: false
 
 devbox_docker: true
 devbox_rex_server: true
+devbox_remote_tcp: true        # faster Rex away from home (needs tcp_bbr on the devbox host)
 coursedog_stack: true
 
 # Latest pi on every run (the laptop follows latest too, so no skew on resume).
